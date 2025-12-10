@@ -1,0 +1,39 @@
+# Project Rules for 254 Thrift Avenue
+
+## Terminal Error Checking
+
+**CRITICAL RULE:** After completing any task or set of changes, the agent MUST:
+
+1. **Check Active Terminals**: Review all active terminal outputs for:
+   - Error messages (especially compilation, runtime, or build errors)
+   - Warning messages that indicate potential issues
+   - HTTP status codes indicating failures (4xx, 5xx)
+   - Stack traces or exception details
+   - TypeScript/JavaScript compilation errors
+   - Next.js build or runtime errors
+
+2. **Investigate and Fix**: If any errors are found:
+   - Identify the root cause
+   - Fix the issue immediately
+   - Verify the fix resolves the error
+   - Do not leave errors unresolved
+
+3. **Document Issues**: For complex issues:
+   - Document the problem and solution
+   - Update relevant documentation if needed
+
+4. **Verification**: After fixes:
+   - Confirm errors are resolved in terminal output
+   - Ensure the application runs without errors
+   - Check that affected functionality works correctly
+
+## Rationale
+
+Terminal errors often indicate critical issues that prevent the application from functioning correctly. Catching and fixing these immediately prevents:
+- Broken functionality
+- Developer confusion
+- Wasted debugging time
+- Deployment of broken code
+
+This rule ensures the codebase remains in a working state after every agent interaction.
+

@@ -52,7 +52,7 @@
     fx.ts
     rbac.ts
     scanner.ts
-  /styles
+  /app
     globals.css
   /public
     logo.png
