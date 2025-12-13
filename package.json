@@ -1,31 +1,36 @@
 {
   "name": "254-thrift-avenue",
-  "version": "0.1.0",
-  "private": true,
+  "version": "1.0.0",
+  "description": "254 Thrift Avenue - Business Management System",
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "lint": "next lint",
-    "verify": "node scripts/verify-setup.js",
-    "verify:local": "node scripts/verify-local-setup.js"
-  },
-  "dependencies": {
-    "@supabase/ssr": "^0.1.0",
-    "@supabase/supabase-js": "^2.39.0",
-    "next": "^14.2.33",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0"
+    "setup:env": "node scripts/setup-env.js",
+    "dev:web": "npm start --prefix webapp",
+    "dev:backend": "npm run dev --prefix backend",
+    "dev:all": "npm run setup:env && npm-run-all --parallel dev:backend dev:web",
+    "install:all": "npm install && cd webapp && npm install && cd ../backend && npm install",
+    "build:all": "cd webapp && npm run build && cd ../backend && npm run build",
+    "build:web": "cd webapp && npm run build",
+    "build:backend": "cd backend && npm run build",
+    "vercel-build": "npm run build:all",
+    "deploy:vercel": "node scripts/deploy-vercel.js"
   },
   "devDependencies": {
-    "@types/node": "^20",
-    "@types/react": "^18",
-    "@types/react-dom": "^18",
-    "autoprefixer": "^10.0.1",
-    "eslint": "^8",
-    "eslint-config-next": "14.0.4",
-    "postcss": "^8",
-    "tailwindcss": "^3.3.0",
-    "typescript": "^5"
+    "concurrently": "^8.2.2",
+    "npm-run-all": "^4.1.5"
+  },
+  "keywords": [
+    "254-thrift-avenue",
+    "business-management",
+    "inventory",
+    "react",
+    "nodejs",
+    "supabase"
+  ],
+  "author": "254 Thrift Avenue Team",
+  "license": "MIT",
+  "dependencies": {
+    "axios": "^1.11.0",
+    "zod": "^3.25.76"
   }
 }
+
