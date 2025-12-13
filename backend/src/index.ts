@@ -6,16 +6,48 @@ import compression from 'compression';
 import rateLimit from 'express-rate-limit';
 import slowDown from 'express-slow-down';
 import dotenv from 'dotenv';
+import path from 'path';
+import fs from 'fs';
 import os from 'os';
-import { supabase } from './config/database';
 import detect from 'detect-port';
 
+// Load environment variables from root .env file FIRST (before importing database config)
+// This is critical - database.ts will try to read env vars when it's imported
+// Try multiple paths to ensure we find the .env file
+const possibleEnvPaths = [
+  path.resolve(__dirname, '../.env'), // From dist/index.js
+  path.resolve(__dirname, '../../.env'), // From src/index.ts (ts-node)
+  path.resolve(process.cwd(), '.env'), // From project root (when running from root)
+  path.resolve(process.cwd(), '../.env'), // From backend directory (when running from backend)
+];
+
+let envLoaded = false;
+for (const envPath of possibleEnvPaths) {
+  if (fs.existsSync(envPath)) {
+    const result = dotenv.config({ path: envPath });
+    if (result.parsed && Object.keys(result.parsed).length > 0) {
+      console.log('📄 Loaded .env from:', envPath);
+      envLoaded = true;
+      break;
+    }
+  }
+}
+
+// Also try default location as fallback
+if (!envLoaded) {
+  dotenv.config(); // Try default .env in current directory
+  dotenv.config({ path: path.resolve(process.cwd(), '../.env') }); // Try parent directory
+}
+
+// NOW import database config (after .env is loaded)
+import { supabase } from './config/database';
 import { errorHandler } from './middleware/errorHandler';
 import { notFound } from './middleware/notFound';
 import { connectDatabase } from './config/database';
-
-// Load environment variables
-dotenv.config();
+import authRoutes from './routes/auth';
+import skuRoutes from './routes/skus';
+import containerRoutes from './routes/containers';
+import receivingRoutes from './routes/receiving';
 
 const app = express();
 const BASE_PORT = 3001; // Different port from webapp
@@ -138,8 +170,11 @@ app.get('/health', async (req, res) => {
   }
 });
 
-// API routes will be added here
-// app.use('/api/auth', authRoutes);
+// API routes
+app.use('/api/auth', authRoutes);
+app.use('/api/skus', skuRoutes);
+app.use('/api/containers', containerRoutes);
+app.use('/api/receiving', receivingRoutes);
 // app.use('/api/companies', companyRoutes);
 // app.use('/api/deals', dealRoutes);
 // app.use('/api/shipments', shipmentRoutes);

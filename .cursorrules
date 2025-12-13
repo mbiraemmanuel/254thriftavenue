@@ -1,0 +1,44 @@
+# 254 Thrift Avenue - Cursor Rules
+
+## Terminal Error Review
+
+**CRITICAL**: After completing any code changes or feature implementation, ALWAYS review the terminal output for errors.
+
+### Terminal to Monitor
+- **Terminal name**: "254ThriftAvenue" or "254ThriftAve" 
+- This is the terminal used to launch dev environments with `npm run dev:all`
+- Contains both backend (Express on port 3001) and frontend (React on port 3000) server outputs
+- **MUST be checked after every agent execution/change**
+
+### What to Check
+1. **Backend Errors**:
+   - Look for red error messages in the backend terminal output
+   - Check for database connection errors
+   - Verify API routes are loading correctly
+   - Check for TypeScript compilation errors
+   - Look for Supabase client initialization errors
+
+2. **Frontend Errors**:
+   - Check for React compilation errors
+   - Look for runtime errors in the browser console
+   - Verify API calls are succeeding (check for 500/404 errors)
+   - Check for missing dependencies or import errors
+
+3. **Server Status**:
+   - Ensure backend server is running on port 3001
+   - Ensure frontend dev server is running on port 3000
+   - Verify no server crashes or restarts due to errors
+
+### Action Required
+- If errors are found, investigate and fix them immediately
+- Do not mark tasks as complete if terminal shows errors
+- Report any persistent errors that cannot be resolved
+- Verify fixes by checking terminal output again
+
+### When to Check
+- After every code change or file modification
+- After implementing new features
+- After fixing bugs
+- Before marking tasks as complete
+- After any database schema changes
+

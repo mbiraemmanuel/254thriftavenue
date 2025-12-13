@@ -1,0 +1,210 @@
+import { Router, Request, Response } from 'express';
+import { createClient } from '@supabase/supabase-js';
+import { config } from 'dotenv';
+import path from 'path';
+import { authenticateUser } from '../middleware/auth';
+import { CreateSKURequest, UpdateSKURequest } from '../types/sku';
+
+// Load environment variables
+const envPath = path.resolve(__dirname, '../../.env');
+config({ path: envPath });
+
+// Get Supabase client helper
+const getSupabaseClient = () => {
+  let supabaseUrl = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
+  supabaseUrl = supabaseUrl.replace(/\/+$/, '');
+  const supabaseServiceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  
+  if (!supabaseUrl || !supabaseServiceKey) {
+    throw new Error('Supabase configuration missing');
+  }
+  
+  return createClient(supabaseUrl, supabaseServiceKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+  });
+};
+
+const router = Router();
+
+// Get all SKUs (SKUs are global catalog items, not filtered by test mode)
+router.get('/', authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const supabase = getSupabaseClient();
+
+    const { data, error } = await supabase
+      .from('skus')
+      .select('*')
+      .order('sku_code', { ascending: true });
+
+    if (error) throw error;
+
+    res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error: any) {
+    console.error('Error fetching SKUs:', error);
+    res.status(500).json({
+      success: false,
+      error: {
+        message: error.message || 'Failed to fetch SKUs',
+      },
+    });
+  }
+});
+
+// Get single SKU by ID
+router.get('/:id', authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const supabase = getSupabaseClient();
+    const { id } = req.params;
+
+    const { data, error } = await supabase
+      .from('skus')
+      .select('*')
+      .eq('id', id)
+      .single();
+
+    if (error) throw error;
+
+    res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error: any) {
+    console.error('Error fetching SKU:', error);
+    res.status(500).json({
+      success: false,
+      error: {
+        message: error.message || 'Failed to fetch SKU',
+      },
+    });
+  }
+});
+
+// Create new SKU
+router.post('/', authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const supabase = getSupabaseClient();
+    const userId = req.user!.id;
+    const isTest = req.user?.profile?.test_mode_enabled || false;
+
+    const skuData: CreateSKURequest = req.body;
+
+    // Validate required fields
+    if (!skuData.sku_code || !skuData.name || !skuData.category) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          message: 'Missing required fields: sku_code, name, category',
+        },
+      });
+    }
+
+    const { data, error } = await supabase
+      .from('skus')
+      .insert({
+        ...skuData,
+        created_by: userId,
+        updated_by: userId,
+      })
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    res.status(201).json({
+      success: true,
+      data,
+    });
+  } catch (error: any) {
+    console.error('Error creating SKU:', error);
+    
+    // Handle unique constraint violation
+    if (error.code === '23505') {
+      return res.status(409).json({
+        success: false,
+        error: {
+          message: 'SKU code already exists',
+        },
+      });
+    }
+
+    res.status(500).json({
+      success: false,
+      error: {
+        message: error.message || 'Failed to create SKU',
+      },
+    });
+  }
+});
+
+// Update SKU
+router.patch('/:id', authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const supabase = getSupabaseClient();
+    const userId = req.user!.id;
+    const { id } = req.params;
+    const updateData: UpdateSKURequest = req.body;
+
+    const { data, error } = await supabase
+      .from('skus')
+      .update({
+        ...updateData,
+        updated_by: userId,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', id)
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error: any) {
+    console.error('Error updating SKU:', error);
+    res.status(500).json({
+      success: false,
+      error: {
+        message: error.message || 'Failed to update SKU',
+      },
+    });
+  }
+});
+
+// Delete SKU
+router.delete('/:id', authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const supabase = getSupabaseClient();
+    const { id } = req.params;
+
+    const { error } = await supabase
+      .from('skus')
+      .delete()
+      .eq('id', id);
+
+    if (error) throw error;
+
+    res.status(200).json({
+      success: true,
+      message: 'SKU deleted successfully',
+    });
+  } catch (error: any) {
+    console.error('Error deleting SKU:', error);
+    res.status(500).json({
+      success: false,
+      error: {
+        message: error.message || 'Failed to delete SKU',
+      },
+    });
+  }
+});
+
+export default router;
+

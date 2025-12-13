@@ -1,5 +1,35 @@
 import { Request, Response, NextFunction } from 'express';
-import { supabase } from '../config/database';
+import { createClient } from '@supabase/supabase-js';
+import { config } from 'dotenv';
+import path from 'path';
+
+// Load environment variables directly in middleware to ensure we have the latest values
+const envPath = path.resolve(__dirname, '../../.env');
+config({ path: envPath });
+
+// Get Supabase configuration
+const getSupabaseClient = () => {
+  let supabaseUrl = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
+  supabaseUrl = supabaseUrl.replace(/\/+$/, ''); // Remove all trailing slashes
+  const supabaseServiceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  
+  console.log('🔍 getSupabaseClient called:');
+  console.log('   SUPABASE_URL:', process.env.SUPABASE_URL || 'not set');
+  console.log('   NEXT_PUBLIC_SUPABASE_URL:', process.env.NEXT_PUBLIC_SUPABASE_URL || 'not set');
+  console.log('   Using URL:', supabaseUrl || 'EMPTY');
+  console.log('   SUPABASE_SERVICE_ROLE_KEY:', supabaseServiceKey ? 'set (length: ' + supabaseServiceKey.length + ')' : 'not set');
+  
+  if (!supabaseUrl || !supabaseServiceKey) {
+    throw new Error(`Supabase configuration missing - URL: ${supabaseUrl ? 'set' : 'missing'}, Key: ${supabaseServiceKey ? 'set' : 'missing'}`);
+  }
+  
+  return createClient(supabaseUrl, supabaseServiceKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+  });
+};
 
 // Extend Express Request interface to include user
 declare global {
@@ -15,7 +45,11 @@ declare global {
   }
 }
 
-export const authenticateUser = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+/**
+ * Authenticate user by JWT token only (doesn't require profile to exist)
+ * Use this for endpoints that create profiles (like bootstrap)
+ */
+export const authenticateToken = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const authHeader = req.headers.authorization;
     
@@ -26,23 +60,169 @@ export const authenticateUser = async (req: Request, res: Response, next: NextFu
 
     const token = authHeader.substring(7); // Remove 'Bearer ' prefix
 
+    // Get Supabase client with current environment variables
+    let supabaseClient;
+    try {
+      supabaseClient = getSupabaseClient();
+    } catch (configError: any) {
+      console.error('❌ Cannot authenticate: Supabase not configured:', configError.message);
+      console.error('   Error stack:', configError.stack);
+      res.status(500).json({ 
+        success: false,
+        error: { 
+          message: 'Server configuration error',
+          details: configError.message 
+        } 
+      });
+      return;
+    }
+
     // Verify the JWT token with Supabase
-    const { data: { user }, error } = await supabase.auth.getUser(token);
+    let user, error;
+    try {
+      const result = await supabaseClient.auth.getUser(token);
+      user = result.data.user;
+      error = result.error;
+    } catch (authError: any) {
+      console.error('❌ Error calling Supabase auth.getUser:', authError);
+      console.error('   Error message:', authError.message);
+      console.error('   Error stack:', authError.stack);
+      res.status(500).json({ 
+        success: false,
+        error: { 
+          message: 'Authentication service error',
+          details: authError.message 
+        } 
+      });
+      return;
+    }
 
     if (error || !user) {
-      res.status(401).json({ error: 'Invalid token' });
+      console.error('Token verification failed:', error?.message || 'Unknown error');
+      res.status(401).json({ 
+        success: false,
+        error: { 
+          message: 'Invalid token',
+          details: error?.message 
+        } 
+      });
+      return;
+    }
+
+    // Attach basic user info to request (without profile)
+    req.user = {
+      id: user.id,
+      email: user.email || '',
+      role: 'viewer', // Default role until profile is loaded
+    };
+
+    next();
+  } catch (error) {
+    console.error('Authentication error:', error);
+    res.status(500).json({ error: 'Authentication failed' });
+    return;
+  }
+};
+
+/**
+ * Authenticate user and require profile to exist
+ * Use this for endpoints that need profile data
+ */
+export const authenticateUser = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const authHeader = req.headers.authorization;
+    
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      res.status(401).json({ 
+        success: false,
+        error: { message: 'No token provided' } 
+      });
+      return;
+    }
+
+    const token = authHeader.substring(7); // Remove 'Bearer ' prefix
+
+    // Get Supabase client with current environment variables
+    let supabaseClient;
+    try {
+      supabaseClient = getSupabaseClient();
+    } catch (configError: any) {
+      console.error('❌ Cannot authenticate: Supabase not configured:', configError.message);
+      console.error('   Error stack:', configError.stack);
+      res.status(500).json({ 
+        success: false,
+        error: { 
+          message: 'Server configuration error',
+          details: configError.message 
+        } 
+      });
+      return;
+    }
+
+    // Verify the JWT token with Supabase
+    let user, error;
+    try {
+      const result = await supabaseClient.auth.getUser(token);
+      user = result.data.user;
+      error = result.error;
+    } catch (authError: any) {
+      console.error('❌ Error calling Supabase auth.getUser:', authError);
+      console.error('   Error message:', authError.message);
+      console.error('   Error stack:', authError.stack);
+      res.status(500).json({ 
+        success: false,
+        error: { 
+          message: 'Authentication service error',
+          details: authError.message 
+        } 
+      });
+      return;
+    }
+
+    if (error || !user) {
+      console.error('Token verification failed:', error?.message || 'Unknown error');
+      res.status(401).json({ 
+        success: false,
+        error: { 
+          message: 'Invalid token',
+          details: error?.message 
+        } 
+      });
       return;
     }
 
     // Get user profile from database
-    const { data: profile, error: profileError } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', user.id)
-      .single();
+    let profile, profileError;
+    try {
+      const result = await supabaseClient
+        .from('profiles')
+        .select('*')
+        .eq('id', user.id)
+        .single();
+      profile = result.data;
+      profileError = result.error;
+    } catch (dbError: any) {
+      console.error('❌ Error fetching profile from database:', dbError);
+      console.error('   Error message:', dbError.message);
+      console.error('   Error stack:', dbError.stack);
+      res.status(500).json({ 
+        success: false,
+        error: { 
+          message: 'Database error',
+          details: dbError.message 
+        } 
+      });
+      return;
+    }
 
     if (profileError || !profile) {
-      res.status(401).json({ error: 'User profile not found' });
+      res.status(401).json({ 
+        success: false,
+        error: { 
+          message: 'User profile not found',
+          details: profileError?.message 
+        } 
+      });
       return;
     }
 

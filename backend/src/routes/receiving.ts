@@ -1,0 +1,249 @@
+import { Router, Request, Response } from 'express';
+import { createClient } from '@supabase/supabase-js';
+import { config } from 'dotenv';
+import path from 'path';
+import { authenticateUser } from '../middleware/auth';
+
+// Load environment variables
+const envPath = path.resolve(__dirname, '../../.env');
+config({ path: envPath });
+
+// Get Supabase client helper
+const getSupabaseClient = () => {
+  let supabaseUrl = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
+  supabaseUrl = supabaseUrl.replace(/\/+$/, '');
+  const supabaseServiceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  
+  if (!supabaseUrl || !supabaseServiceKey) {
+    throw new Error('Supabase configuration missing');
+  }
+  
+  return createClient(supabaseUrl, supabaseServiceKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+  });
+};
+
+const router = Router();
+
+// Get container receiving status
+router.get('/container/:id', authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const supabase = getSupabaseClient();
+    const { id: containerId } = req.params;
+    const isTest = req.user?.profile?.test_mode_enabled || false;
+
+    // Get container with lots
+    const { data: container, error: containerError } = await supabase
+      .from('containers')
+      .select('*')
+      .eq('id', containerId)
+      .eq('is_test', isTest)
+      .single();
+
+    if (containerError) throw containerError;
+
+    // Get lots for this container
+    const { data: lots, error: lotsError } = await supabase
+      .from('container_sku_lots')
+      .select('*')
+      .eq('container_id', containerId)
+      .eq('is_test', isTest);
+
+    if (lotsError) throw lotsError;
+
+    // Get bales for this container
+    const { data: bales, error: balesError } = await supabase
+      .from('bales')
+      .select('*')
+      .eq('container_id', containerId)
+      .eq('is_test', isTest);
+
+    if (balesError) throw balesError;
+
+    // Calculate progress by lot
+    const lotProgress = (lots || []).map(lot => {
+      const lotBales = (bales || []).filter(b => b.lot_id === lot.id);
+      const receivedCount = lotBales.filter(b => b.status === 'in_stock').length;
+      
+      return {
+        ...lot,
+        received_count: receivedCount,
+        remaining: lot.planned_bale_count - receivedCount,
+        progress_percent: lot.planned_bale_count > 0 
+          ? (receivedCount / lot.planned_bale_count) * 100 
+          : 0,
+      };
+    });
+
+    const totalPlanned = lotProgress.reduce((sum, lot) => sum + lot.planned_bale_count, 0);
+    const totalReceived = lotProgress.reduce((sum, lot) => sum + lot.received_count, 0);
+
+    res.status(200).json({
+      success: true,
+      data: {
+        container,
+        lots: lotProgress,
+        summary: {
+          total_planned: totalPlanned,
+          total_received: totalReceived,
+          total_remaining: totalPlanned - totalReceived,
+          progress_percent: totalPlanned > 0 ? (totalReceived / totalPlanned) * 100 : 0,
+        },
+      },
+    });
+  } catch (error: any) {
+    console.error('Error fetching container receiving status:', error);
+    res.status(500).json({
+      success: false,
+      error: {
+        message: error.message || 'Failed to fetch container receiving status',
+      },
+    });
+  }
+});
+
+// Scan and receive a bale
+router.post('/scan', authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const supabase = getSupabaseClient();
+    const userId = req.user!.id;
+    const isTest = req.user?.profile?.test_mode_enabled || false;
+    const { bale_code, container_id, warehouse_id } = req.body;
+
+    if (!bale_code) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          message: 'bale_code is required',
+        },
+      });
+    }
+
+    if (!container_id) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          message: 'container_id is required',
+        },
+      });
+    }
+
+    // Find the bale by bale_code
+    const { data: bale, error: baleError } = await supabase
+      .from('bales')
+      .select('*')
+      .eq('bale_code', bale_code)
+      .eq('is_test', isTest)
+      .single();
+
+    if (baleError || !bale) {
+      return res.status(404).json({
+        success: false,
+        error: {
+          message: 'Bale not found with the provided bale code',
+        },
+      });
+    }
+
+    // Verify bale belongs to the specified container
+    if (bale.container_id !== container_id) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          message: 'Bale does not belong to the specified container',
+        },
+      });
+    }
+
+    // Check if bale is already received
+    if (bale.status === 'in_stock' && bale.warehouse_id === warehouse_id) {
+      return res.status(200).json({
+        success: true,
+        data: {
+          bale,
+          message: 'Bale already received at this warehouse',
+          already_received: true,
+        },
+      });
+    }
+
+    // Update bale status and warehouse
+    const { data: updatedBale, error: updateError } = await supabase
+      .from('bales')
+      .update({
+        status: 'in_stock',
+        warehouse_id: warehouse_id || bale.warehouse_id,
+        updated_by: userId,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', bale.id)
+      .select()
+      .single();
+
+    if (updateError) throw updateError;
+
+    // Create inventory movement record
+    const { error: movementError } = await supabase
+      .from('inventory_movements')
+      .insert({
+        bale_id: bale.id,
+        warehouse_id: warehouse_id || bale.warehouse_id,
+        movement_type: 'in',
+        related_shipment_id: null, // Can be linked to shipment if needed
+        movement_reason: 'receiving',
+        quantity: 1,
+        movement_date: new Date().toISOString(),
+        is_test: isTest,
+        created_by: userId,
+        updated_by: userId,
+      });
+
+    if (movementError) {
+      console.error('Error creating inventory movement:', movementError);
+      // Don't fail the whole operation if movement creation fails
+    }
+
+    // Update actual_bale_count in container_sku_lots if lot_id exists
+    if (bale.lot_id) {
+      const { data: lot, error: lotError } = await supabase
+        .from('container_sku_lots')
+        .select('actual_bale_count')
+        .eq('id', bale.lot_id)
+        .single();
+
+      if (!lotError && lot) {
+        const newCount = (lot.actual_bale_count || 0) + 1;
+        await supabase
+          .from('container_sku_lots')
+          .update({
+            actual_bale_count: newCount,
+            updated_by: userId,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', bale.lot_id);
+      }
+    }
+
+    res.status(200).json({
+      success: true,
+      data: {
+        bale: updatedBale,
+        message: 'Bale received successfully',
+      },
+    });
+  } catch (error: any) {
+    console.error('Error scanning bale:', error);
+    res.status(500).json({
+      success: false,
+      error: {
+        message: error.message || 'Failed to scan bale',
+      },
+    });
+  }
+});
+
+export default router;
+

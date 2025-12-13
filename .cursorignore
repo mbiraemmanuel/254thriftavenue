@@ -1,0 +1,14 @@
+# Cursor ignore file
+# Files and patterns to ignore in Cursor
+
+# Allow .env files (negate the globalignore)
+!.env
+!.env.local
+!.env.*.local
+
+# Still ignore sensitive patterns
+*.key
+*.pem
+*.p12
+*.pfx
+

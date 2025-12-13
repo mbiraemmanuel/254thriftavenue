@@ -90,20 +90,21 @@ A comprehensive business management system for managing companies, deals, shipme
    # Supabase Configuration
    SUPABASE_URL=https://your-project.supabase.co
    SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
-   NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
-   NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
+   SUPABASE_ANON_KEY=your-anon-key
    
    # Backend Configuration
    NODE_ENV=development
    PORT=3001
    ALLOWED_ORIGINS=http://localhost:3000
    ```
+   
+   **Note**: The `setup:env` script will automatically convert `SUPABASE_URL` and `SUPABASE_ANON_KEY` to `REACT_APP_` prefixed variables for the webapp. You can also use `NEXT_PUBLIC_` prefixed variables if migrating from Next.js.
 
 4. **Set up environment for webapp**:
    ```bash
    npm run setup:env
    ```
-   This will automatically create `webapp/.env.local` with `REACT_APP_` prefixed variables.
+   This will automatically create `webapp/.env.local` with `REACT_APP_` prefixed variables from your root `.env` file.
 
 5. **Set up database**:
    - Go to your Supabase SQL Editor
