@@ -276,3 +276,6 @@ export const requireAnyRole = (roles: string[]) => {
   };
 };
 
+// Alias for requireAnyRole - more intuitive name for authorization
+export const authorizeRoles = requireAnyRole;
+

@@ -1,0 +1,45 @@
+/* Print styles for bale labels */
+
+@media print {
+  /* Hide everything except the labels */
+  body * {
+    visibility: hidden;
+  }
+
+  /* Show only the labels container */
+  .bale-labels-container,
+  .bale-labels-container * {
+    visibility: visible;
+  }
+
+  .bale-labels-container {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+  }
+
+  /* Remove margins and padding for print */
+  @page {
+    margin: 0.5cm;
+    size: A4;
+  }
+
+  /* Ensure labels don't break across pages */
+  .bale-label {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  /* Style for print */
+  .bale-label {
+    box-shadow: none;
+    border: 1px solid #000 !important;
+  }
+
+  /* Hide controls when printing */
+  .MuiBox-root:has(button) {
+    display: none !important;
+  }
+}
+

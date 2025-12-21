@@ -4,6 +4,9 @@ import { config } from 'dotenv';
 import path from 'path';
 import { authenticateUser } from '../middleware/auth';
 import { CreateContainerRequest, UpdateContainerRequest, CreateContainerSKULotRequest } from '../types/container';
+import { getFXRateForDate } from '../utils/fxRateHelper';
+import { convertCurrency, roundCurrency } from '../utils/currency';
+import { CurrencyCode } from '../types/fx';
 
 // Load environment variables
 const envPath = path.resolve(__dirname, '../../.env');
@@ -120,6 +123,64 @@ router.post('/', authenticateUser, async (req: Request, res: Response) => {
       });
     }
 
+    // Get FX rate for container date (use arrival_date if available, otherwise today)
+    const containerDate = containerData.arrival_date 
+      ? new Date(containerData.arrival_date).toISOString().split('T')[0]
+      : new Date().toISOString().split('T')[0];
+    const fxRate = await getFXRateForDate(containerDate);
+    const fxRateId = fxRate?.id || containerData.fx_rate_id || null;
+    const reportingCurrency = (req.user?.profile?.preferred_reporting_currency || 'KES') as CurrencyCode;
+
+    // Calculate total landed cost in reporting currency if costs are provided
+    let totalLandedCostReporting: number | null = null;
+    if (fxRate && (containerData.freight_cost_amount || containerData.duty_cost_amount || 
+        containerData.clearing_cost_amount || containerData.local_transport_cost_amount)) {
+      try {
+        let total = 0;
+        
+        if (containerData.freight_cost_amount && containerData.freight_cost_currency) {
+          const currency = containerData.freight_cost_currency as CurrencyCode;
+          total += convertCurrency(
+            containerData.freight_cost_amount,
+            currency,
+            reportingCurrency,
+            fxRate
+          );
+        }
+        if (containerData.duty_cost_amount && containerData.duty_cost_currency) {
+          const currency = containerData.duty_cost_currency as CurrencyCode;
+          total += convertCurrency(
+            containerData.duty_cost_amount,
+            currency,
+            reportingCurrency,
+            fxRate
+          );
+        }
+        if (containerData.clearing_cost_amount && containerData.clearing_cost_currency) {
+          const currency = containerData.clearing_cost_currency as CurrencyCode;
+          total += convertCurrency(
+            containerData.clearing_cost_amount,
+            currency,
+            reportingCurrency,
+            fxRate
+          );
+        }
+        if (containerData.local_transport_cost_amount && containerData.local_transport_cost_currency) {
+          const currency = containerData.local_transport_cost_currency as CurrencyCode;
+          total += convertCurrency(
+            containerData.local_transport_cost_amount,
+            currency,
+            reportingCurrency,
+            fxRate
+          );
+        }
+        
+        totalLandedCostReporting = roundCurrency(total);
+      } catch (error) {
+        console.warn('Failed to calculate total landed cost in reporting currency:', error);
+      }
+    }
+
     // Create container
     const { data: container, error: containerError } = await supabase
       .from('containers')
@@ -138,8 +199,8 @@ router.post('/', authenticateUser, async (req: Request, res: Response) => {
         clearing_cost_currency: containerData.clearing_cost_currency || null,
         local_transport_cost_amount: containerData.local_transport_cost_amount || null,
         local_transport_cost_currency: containerData.local_transport_cost_currency || null,
-        fx_rate_id: containerData.fx_rate_id || null,
-        total_landed_cost_reporting: containerData.total_landed_cost_reporting || null,
+        fx_rate_id: fxRateId,
+        total_landed_cost_reporting: totalLandedCostReporting || containerData.total_landed_cost_reporting || null,
         is_test: isTest,
         created_by: userId,
         updated_by: userId,
@@ -388,8 +449,11 @@ router.post('/:id/generate-bales', authenticateUser, async (req: Request, res: R
     const fxRateId = container.fx_rate_id || null;
 
     // Generate bales for each lot
+    // IMPORTANT: Sequence number must continue across all lots in the container
+    // to ensure unique bale codes (not reset per lot)
     const balesToInsert: any[] = [];
     let totalGenerated = 0;
+    let globalSequenceNumber = 1; // Global counter across all lots
 
     for (const lot of lots) {
       const skuCode = (lot.skus as any)?.sku_code;
@@ -403,8 +467,9 @@ router.post('/:id/generate-bales', authenticateUser, async (req: Request, res: R
 
       // Generate sequential bale codes for this lot
       // Format: WAREHOUSE_CODE-SKU_CODE-000001, 000002, etc.
-      for (let i = 1; i <= plannedCount; i++) {
-        const sequenceNumber = String(i).padStart(6, '0');
+      // Sequence continues across all lots to ensure uniqueness
+      for (let i = 0; i < plannedCount; i++) {
+        const sequenceNumber = String(globalSequenceNumber).padStart(6, '0');
         const baleCode = `${warehouseCode}-${skuCode}-${sequenceNumber}`;
 
         // Calculate cost per bale if unit price is set
@@ -426,6 +491,8 @@ router.post('/:id/generate-bales', authenticateUser, async (req: Request, res: R
           created_by: userId,
           updated_by: userId,
         });
+
+        globalSequenceNumber++; // Increment global counter for next bale
       }
 
       totalGenerated += plannedCount;
@@ -435,6 +502,20 @@ router.post('/:id/generate-bales', authenticateUser, async (req: Request, res: R
       return res.status(400).json({
         success: false,
         error: { message: 'No bales to generate (all lots have 0 planned count)' },
+      });
+    }
+
+    // Verify no duplicate bale codes (safety check)
+    const baleCodes = balesToInsert.map(b => b.bale_code);
+    const uniqueCodes = new Set(baleCodes);
+    if (baleCodes.length !== uniqueCodes.size) {
+      const duplicates = baleCodes.filter((code, index) => baleCodes.indexOf(code) !== index);
+      console.error('Duplicate bale codes detected:', duplicates);
+      return res.status(500).json({
+        success: false,
+        error: { 
+          message: `Duplicate bale codes detected: ${duplicates.join(', ')}. This should not happen.`,
+        },
       });
     }
 

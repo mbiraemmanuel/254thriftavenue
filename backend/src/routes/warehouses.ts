@@ -1,0 +1,256 @@
+import { Router, Request, Response } from 'express';
+import { createClient } from '@supabase/supabase-js';
+import { config } from 'dotenv';
+import path from 'path';
+import { authenticateUser, authorizeRoles } from '../middleware/auth';
+
+// Load environment variables
+const envPath = path.resolve(__dirname, '../../.env');
+config({ path: envPath });
+
+// Get Supabase client helper
+const getSupabaseClient = () => {
+  let supabaseUrl = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
+  supabaseUrl = supabaseUrl.replace(/\/+$/, '');
+  const supabaseServiceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  
+  if (!supabaseUrl || !supabaseServiceKey) {
+    throw new Error('Supabase configuration missing');
+  }
+  
+  return createClient(supabaseUrl, supabaseServiceKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+  });
+};
+
+const router = Router();
+
+// Get all warehouses (with optional active filter)
+router.get('/', authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const supabase = getSupabaseClient();
+    const { active_only } = req.query;
+
+    let query = supabase
+      .from('warehouses')
+      .select('*')
+      .order('name', { ascending: true });
+
+    // Filter by active status if requested
+    if (active_only === 'true') {
+      query = query.eq('is_active', true);
+    }
+
+    const { data, error } = await query;
+
+    if (error) throw error;
+
+    res.status(200).json({
+      success: true,
+      data: data || [],
+    });
+  } catch (error: any) {
+    console.error('Error fetching warehouses:', error);
+    res.status(500).json({
+      success: false,
+      error: {
+        message: error.message || 'Failed to fetch warehouses',
+      },
+    });
+  }
+});
+
+// Get single warehouse by ID
+router.get('/:id', authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const supabase = getSupabaseClient();
+    const { id } = req.params;
+
+    const { data, error } = await supabase
+      .from('warehouses')
+      .select('*')
+      .eq('id', id)
+      .single();
+
+    if (error) throw error;
+
+    res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error: any) {
+    console.error('Error fetching warehouse:', error);
+    res.status(500).json({
+      success: false,
+      error: {
+        message: error.message || 'Failed to fetch warehouse',
+      },
+    });
+  }
+});
+
+// Create warehouse (admin/manager only)
+router.post('/', authenticateUser, authorizeRoles(['admin', 'manager']), async (req: Request, res: Response) => {
+  try {
+    const supabase = getSupabaseClient();
+    const userId = req.user!.id;
+    const { name, code, location } = req.body;
+
+    if (!name || !code) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          message: 'name and code are required',
+        },
+      });
+    }
+
+    // Check if code already exists
+    const { data: existing } = await supabase
+      .from('warehouses')
+      .select('id')
+      .eq('code', code)
+      .single();
+
+    if (existing) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          message: 'A warehouse with this code already exists',
+        },
+      });
+    }
+
+    const { data, error } = await supabase
+      .from('warehouses')
+      .insert({
+        name,
+        code,
+        location: location || null,
+        is_active: true,
+        created_by: userId,
+        updated_by: userId,
+      })
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    res.status(201).json({
+      success: true,
+      data,
+    });
+  } catch (error: any) {
+    console.error('Error creating warehouse:', error);
+    res.status(500).json({
+      success: false,
+      error: {
+        message: error.message || 'Failed to create warehouse',
+      },
+    });
+  }
+});
+
+// Update warehouse (admin/manager only)
+router.patch('/:id', authenticateUser, authorizeRoles(['admin', 'manager']), async (req: Request, res: Response) => {
+  try {
+    const supabase = getSupabaseClient();
+    const userId = req.user!.id;
+    const { id } = req.params;
+    const { name, code, location, is_active } = req.body;
+
+    const updateData: any = {
+      updated_by: userId,
+      updated_at: new Date().toISOString(),
+    };
+
+    if (name !== undefined) updateData.name = name;
+    if (code !== undefined) updateData.code = code;
+    if (location !== undefined) updateData.location = location;
+    if (is_active !== undefined) updateData.is_active = is_active;
+
+    // If code is being updated, check for duplicates
+    if (code) {
+      const { data: existing } = await supabase
+        .from('warehouses')
+        .select('id')
+        .eq('code', code)
+        .neq('id', id)
+        .single();
+
+      if (existing) {
+        return res.status(400).json({
+          success: false,
+          error: {
+            message: 'A warehouse with this code already exists',
+          },
+        });
+      }
+    }
+
+    const { data, error } = await supabase
+      .from('warehouses')
+      .update(updateData)
+      .eq('id', id)
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error: any) {
+    console.error('Error updating warehouse:', error);
+    res.status(500).json({
+      success: false,
+      error: {
+        message: error.message || 'Failed to update warehouse',
+      },
+    });
+  }
+});
+
+// Delete warehouse (admin only - soft delete by setting is_active to false)
+router.delete('/:id', authenticateUser, authorizeRoles(['admin']), async (req: Request, res: Response) => {
+  try {
+    const supabase = getSupabaseClient();
+    const userId = req.user!.id;
+    const { id } = req.params;
+
+    // Soft delete by setting is_active to false
+    const { data, error } = await supabase
+      .from('warehouses')
+      .update({
+        is_active: false,
+        updated_by: userId,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', id)
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    res.status(200).json({
+      success: true,
+      data,
+      message: 'Warehouse deactivated successfully',
+    });
+  } catch (error: any) {
+    console.error('Error deleting warehouse:', error);
+    res.status(500).json({
+      success: false,
+      error: {
+        message: error.message || 'Failed to delete warehouse',
+      },
+    });
+  }
+});
+
+export default router;
+

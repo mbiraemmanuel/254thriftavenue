@@ -1,0 +1,645 @@
+import { Router, Request, Response } from 'express';
+import { createClient } from '@supabase/supabase-js';
+import { config } from 'dotenv';
+import path from 'path';
+import { authenticateUser } from '../middleware/auth';
+import { CreateSalesOrderRequest, AddBaleToOrderRequest, FinalizeOrderRequest } from '../types/sales';
+import { getFXRateForDate } from '../utils/fxRateHelper';
+import { convertCurrency, roundCurrency } from '../utils/currency';
+import { CurrencyCode } from '../types/fx';
+
+// Load environment variables
+const envPath = path.resolve(__dirname, '../../.env');
+config({ path: envPath });
+
+// Get Supabase client helper
+const getSupabaseClient = () => {
+  let supabaseUrl = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
+  supabaseUrl = supabaseUrl.replace(/\/+$/, '');
+  const supabaseServiceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  
+  if (!supabaseUrl || !supabaseServiceKey) {
+    throw new Error('Supabase configuration missing');
+  }
+  
+  return createClient(supabaseUrl, supabaseServiceKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+  });
+};
+
+const router = Router();
+
+// Get all sales orders
+router.get('/orders', authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const supabase = getSupabaseClient();
+    const isTest = req.user?.profile?.test_mode_enabled || false;
+
+    const { data, error } = await supabase
+      .from('sales_orders')
+      .select('*, customers(*), warehouses(code, name)')
+      .eq('is_test', isTest)
+      .order('created_at', { ascending: false });
+
+    if (error) throw error;
+
+    res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error: any) {
+    console.error('Error fetching sales orders:', error);
+    res.status(500).json({
+      success: false,
+      error: {
+        message: error.message || 'Failed to fetch sales orders',
+      },
+    });
+  }
+});
+
+// Get single sales order with lines
+router.get('/orders/:id', authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const supabase = getSupabaseClient();
+    const isTest = req.user?.profile?.test_mode_enabled || false;
+    const { id } = req.params;
+
+    // Get order
+    const { data: order, error: orderError } = await supabase
+      .from('sales_orders')
+      .select('*, customers(*), warehouses(code, name)')
+      .eq('id', id)
+      .eq('is_test', isTest)
+      .single();
+
+    if (orderError) throw orderError;
+
+    // Get order lines
+    const { data: lines, error: linesError } = await supabase
+      .from('sales_order_lines')
+      .select('*, skus(sku_code, name), bales(bale_code)')
+      .eq('sales_order_id', id)
+      .eq('is_test', isTest)
+      .order('created_at', { ascending: true });
+
+    if (linesError) throw linesError;
+
+    res.status(200).json({
+      success: true,
+      data: {
+        ...order,
+        lines: lines || [],
+      },
+    });
+  } catch (error: any) {
+    console.error('Error fetching sales order:', error);
+    res.status(500).json({
+      success: false,
+      error: {
+        message: error.message || 'Failed to fetch sales order',
+      },
+    });
+  }
+});
+
+// Create new sales order (draft)
+router.post('/orders', authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const supabase = getSupabaseClient();
+    const userId = req.user!.id;
+    const isTest = req.user?.profile?.test_mode_enabled || false;
+    const orderData: CreateSalesOrderRequest = req.body;
+
+    if (!orderData.customer_id || !orderData.warehouse_id) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          message: 'customer_id and warehouse_id are required',
+        },
+      });
+    }
+
+    // Generate order number
+    let orderNumber: string;
+    const { data: orderNumberData, error: orderNumberError } = await supabase
+      .rpc('generate_order_number');
+
+    if (orderNumberError || !orderNumberData) {
+      // Fallback if function doesn't exist
+      const datePrefix = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      const randomSuffix = Math.floor(Math.random() * 10000).toString().padStart(4, '0');
+      orderNumber = `SO-${datePrefix}-${randomSuffix}`;
+    } else {
+      orderNumber = orderNumberData;
+    }
+
+    const { data, error } = await supabase
+      .from('sales_orders')
+      .insert({
+        order_number: orderNumber || `SO-${Date.now()}`,
+        customer_id: orderData.customer_id,
+        warehouse_id: orderData.warehouse_id,
+        status: 'draft',
+        currency_code: orderData.currency_code || 'KES',
+        payment_method: orderData.payment_method || null,
+        subtotal_amount: 0,
+        service_fee_amount: orderData.service_fee_amount || 0,
+        vat_amount: 0,
+        total_amount: 0,
+        payment_status: 'unpaid',
+        is_test: isTest,
+        created_by: userId,
+        updated_by: userId,
+      })
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    res.status(201).json({
+      success: true,
+      data,
+    });
+  } catch (error: any) {
+    console.error('Error creating sales order:', error);
+    res.status(500).json({
+      success: false,
+      error: {
+        message: error.message || 'Failed to create sales order',
+      },
+    });
+  }
+});
+
+// Scan bale and add to order
+router.post('/scan', authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const supabase = getSupabaseClient();
+    const userId = req.user!.id;
+    const isTest = req.user?.profile?.test_mode_enabled || false;
+    const { bale_code, sales_order_id, unit_price_amount, unit_price_currency } = req.body as AddBaleToOrderRequest & { sales_order_id: string };
+
+    if (!bale_code || !sales_order_id) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          message: 'bale_code and sales_order_id are required',
+        },
+      });
+    }
+
+    // Get order
+    const { data: order, error: orderError } = await supabase
+      .from('sales_orders')
+      .select('*')
+      .eq('id', sales_order_id)
+      .eq('is_test', isTest)
+      .eq('status', 'draft')
+      .single();
+
+    if (orderError || !order) {
+      return res.status(404).json({
+        success: false,
+        error: {
+          message: 'Sales order not found or not in draft status',
+        },
+      });
+    }
+
+    // Find bale
+    const { data: bale, error: baleError } = await supabase
+      .from('bales')
+      .select('*, skus(sku_code, name)')
+      .eq('bale_code', bale_code)
+      .eq('is_test', isTest)
+      .single();
+
+    if (baleError || !bale) {
+      return res.status(404).json({
+        success: false,
+        error: {
+          message: 'Bale not found',
+        },
+      });
+    }
+
+    // Validate bale is in stock at the order's warehouse
+    if (bale.status !== 'in_stock' || bale.warehouse_id !== order.warehouse_id) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          message: 'Bale is not in stock at the selected warehouse',
+        },
+      });
+    }
+
+    // Check if bale is already in the order
+    const { data: existingLine } = await supabase
+      .from('sales_order_lines')
+      .select('id')
+      .eq('sales_order_id', sales_order_id)
+      .eq('bale_id', bale.id)
+      .single();
+
+    if (existingLine) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          message: 'Bale is already in this order',
+        },
+      });
+    }
+
+    // Determine unit price
+    const price = unit_price_amount || bale.purchase_price_amount || 0;
+    const currency = (unit_price_currency || bale.purchase_price_currency || order.currency_code || 'KES') as CurrencyCode;
+    const reportingCurrency = (req.user?.profile?.preferred_reporting_currency || 'KES') as CurrencyCode;
+
+    // Get FX rate for order date
+    const orderDate = new Date(order.order_date).toISOString().split('T')[0];
+    const fxRate = await getFXRateForDate(orderDate);
+    const fxRateId = fxRate?.id || null;
+
+    // Calculate reporting currency amount if FX rate is available
+    let reportingCurrencyTotal: number | null = null;
+    if (fxRate && currency !== reportingCurrency) {
+      try {
+        reportingCurrencyTotal = roundCurrency(
+          convertCurrency(price, currency, reportingCurrency, fxRate)
+        );
+      } catch (error) {
+        console.warn('Failed to convert line item to reporting currency:', error);
+      }
+    } else if (currency === reportingCurrency) {
+      reportingCurrencyTotal = price;
+    }
+
+    // Create order line
+    const { data: line, error: lineError } = await supabase
+      .from('sales_order_lines')
+      .insert({
+        sales_order_id: sales_order_id,
+        bale_id: bale.id,
+        sku_id: bale.sku_id,
+        grade: bale.grade,
+        unit_price_amount: price,
+        unit_price_currency: currency,
+        line_total_amount: price, // For now, 1 bale per line
+        reporting_currency_total: reportingCurrencyTotal,
+        fx_rate_id: fxRateId,
+        is_test: isTest,
+        created_by: userId,
+        updated_by: userId,
+      })
+      .select()
+      .single();
+
+    if (lineError) throw lineError;
+
+    // Recalculate order totals
+    await recalculateOrderTotals(supabase, sales_order_id, isTest, userId);
+
+    res.status(200).json({
+      success: true,
+      data: {
+        line,
+        bale: {
+          ...bale,
+          sku: bale.skus,
+        },
+      },
+    });
+  } catch (error: any) {
+    console.error('Error scanning bale:', error);
+    res.status(500).json({
+      success: false,
+      error: {
+        message: error.message || 'Failed to scan bale',
+      },
+    });
+  }
+});
+
+// Remove line from order
+router.delete('/orders/:id/lines/:lineId', authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const supabase = getSupabaseClient();
+    const userId = req.user!.id;
+    const isTest = req.user?.profile?.test_mode_enabled || false;
+    const { id: orderId, lineId } = req.params;
+
+    // Verify order is draft
+    const { data: order } = await supabase
+      .from('sales_orders')
+      .select('status')
+      .eq('id', orderId)
+      .eq('is_test', isTest)
+      .single();
+
+    if (!order || order.status !== 'draft') {
+      return res.status(400).json({
+        success: false,
+        error: {
+          message: 'Can only remove lines from draft orders',
+        },
+      });
+    }
+
+    const { error } = await supabase
+      .from('sales_order_lines')
+      .delete()
+      .eq('id', lineId)
+      .eq('sales_order_id', orderId)
+      .eq('is_test', isTest);
+
+    if (error) throw error;
+
+    // Recalculate order totals
+    await recalculateOrderTotals(supabase, orderId, isTest, userId);
+
+    res.status(200).json({
+      success: true,
+      message: 'Line removed successfully',
+    });
+  } catch (error: any) {
+    console.error('Error removing line:', error);
+    res.status(500).json({
+      success: false,
+      error: {
+        message: error.message || 'Failed to remove line',
+      },
+    });
+  }
+});
+
+// Update line price
+router.patch('/orders/:id/lines/:lineId', authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const supabase = getSupabaseClient();
+    const userId = req.user!.id;
+    const isTest = req.user?.profile?.test_mode_enabled || false;
+    const { id: orderId, lineId } = req.params;
+    const { unit_price_amount } = req.body;
+
+    if (!unit_price_amount || unit_price_amount < 0) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          message: 'Valid unit_price_amount is required',
+        },
+      });
+    }
+
+    // Verify order is draft
+    const { data: order } = await supabase
+      .from('sales_orders')
+      .select('status, currency_code')
+      .eq('id', orderId)
+      .eq('is_test', isTest)
+      .single();
+
+    if (!order || order.status !== 'draft') {
+      return res.status(400).json({
+        success: false,
+        error: {
+          message: 'Can only update lines in draft orders',
+        },
+      });
+    }
+
+    const { data, error } = await supabase
+      .from('sales_order_lines')
+      .update({
+        unit_price_amount: unit_price_amount,
+        line_total_amount: unit_price_amount, // 1 bale per line
+        updated_by: userId,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', lineId)
+      .eq('sales_order_id', orderId)
+      .eq('is_test', isTest)
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    // Recalculate order totals
+    await recalculateOrderTotals(supabase, orderId, isTest, userId);
+
+    res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error: any) {
+    console.error('Error updating line:', error);
+    res.status(500).json({
+      success: false,
+      error: {
+        message: error.message || 'Failed to update line',
+      },
+    });
+  }
+});
+
+// Finalize order
+router.post('/orders/:id/finalize', authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const supabase = getSupabaseClient();
+    const userId = req.user!.id;
+    const isTest = req.user?.profile?.test_mode_enabled || false;
+    const { id } = req.params;
+    const finalizeData: FinalizeOrderRequest = req.body;
+
+    // Get order
+    const { data: order, error: orderError } = await supabase
+      .from('sales_orders')
+      .select('*')
+      .eq('id', id)
+      .eq('is_test', isTest)
+      .single();
+
+    if (orderError || !order) {
+      return res.status(404).json({
+        success: false,
+        error: {
+          message: 'Sales order not found',
+        },
+      });
+    }
+
+    if (order.status !== 'draft') {
+      return res.status(400).json({
+        success: false,
+        error: {
+          message: 'Order is not in draft status',
+        },
+      });
+    }
+
+    // Get order lines
+    const { data: lines, error: linesError } = await supabase
+      .from('sales_order_lines')
+      .select('*')
+      .eq('sales_order_id', id)
+      .eq('is_test', isTest);
+
+    if (linesError) throw linesError;
+
+    if (!lines || lines.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          message: 'Cannot finalize order with no lines',
+        },
+      });
+    }
+
+    // Get FX rate for order date (or today if order_date is today)
+    const orderDate = new Date(order.order_date).toISOString().split('T')[0];
+    const fxRate = await getFXRateForDate(orderDate);
+    const fxRateId = fxRate?.id || null;
+    const reportingCurrency = (req.user?.profile?.preferred_reporting_currency || 'KES') as CurrencyCode;
+    const orderCurrency = (order.currency_code || 'KES') as CurrencyCode;
+
+    // Update order with finalize data and recalculate totals
+    const serviceFee = finalizeData.service_fee_amount || order.service_fee_amount || 0;
+    const vatPercent = finalizeData.vat_percent || 0;
+    
+    const subtotal = lines.reduce((sum: number, line: any) => sum + (line.line_total_amount || 0), 0);
+    const vatAmount = (subtotal * vatPercent) / 100;
+    const total = subtotal + serviceFee + vatAmount;
+
+    // Calculate reporting currency amounts if FX rate is available
+    let totalReportingCurrency: number | null = null;
+    if (fxRate && orderCurrency !== reportingCurrency) {
+      try {
+        totalReportingCurrency = roundCurrency(
+          convertCurrency(total, orderCurrency, reportingCurrency, fxRate)
+        );
+      } catch (error) {
+        console.warn('Failed to convert to reporting currency:', error);
+        // Continue without reporting currency amount
+      }
+    } else if (orderCurrency === reportingCurrency) {
+      totalReportingCurrency = total;
+    }
+
+    const { data: updatedOrder, error: updateError } = await supabase
+      .from('sales_orders')
+      .update({
+        status: 'finalized',
+        payment_method: finalizeData.payment_method,
+        payment_details: finalizeData.payment_details || null,
+        subtotal_amount: subtotal,
+        service_fee_amount: serviceFee,
+        vat_amount: vatAmount,
+        total_amount: total,
+        fx_rate_id: fxRateId,
+        total_reporting_currency: totalReportingCurrency,
+        updated_by: userId,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', id)
+      .select()
+      .single();
+
+    if (updateError) throw updateError;
+
+    // Update bale statuses to 'sold'
+    const baleIds = lines.map(line => line.bale_id);
+    const { error: baleUpdateError } = await supabase
+      .from('bales')
+      .update({
+        status: 'sold',
+        updated_by: userId,
+        updated_at: new Date().toISOString(),
+      })
+      .in('id', baleIds)
+      .eq('is_test', isTest);
+
+    if (baleUpdateError) {
+      console.error('Error updating bale statuses:', baleUpdateError);
+      // Don't fail the whole operation
+    }
+
+    // Create inventory movements
+    const movements = baleIds.map(baleId => ({
+      bale_id: baleId,
+      warehouse_id: order.warehouse_id,
+      movement_type: 'out',
+      related_deal_id: null,
+      movement_reason: 'sale',
+      quantity: 1,
+      movement_date: new Date().toISOString(),
+      is_test: isTest,
+      created_by: userId,
+      updated_by: userId,
+    }));
+
+    const { error: movementError } = await supabase
+      .from('inventory_movements')
+      .insert(movements);
+
+    if (movementError) {
+      console.error('Error creating inventory movements:', movementError);
+      // Don't fail the whole operation
+    }
+
+    res.status(200).json({
+      success: true,
+      data: updatedOrder,
+    });
+  } catch (error: any) {
+    console.error('Error finalizing order:', error);
+    res.status(500).json({
+      success: false,
+      error: {
+        message: error.message || 'Failed to finalize order',
+      },
+    });
+  }
+});
+
+// Helper function to recalculate order totals
+async function recalculateOrderTotals(
+  supabase: any,
+  orderId: string,
+  isTest: boolean,
+  userId: string
+) {
+  const { data: lines } = await supabase
+    .from('sales_order_lines')
+    .select('line_total_amount')
+    .eq('sales_order_id', orderId)
+    .eq('is_test', isTest);
+
+  const subtotal = (lines || []).reduce((sum: number, line: any) => sum + (line.line_total_amount || 0), 0);
+
+  // Get current order to preserve service fee and VAT
+  const { data: order } = await supabase
+    .from('sales_orders')
+    .select('service_fee_amount, vat_amount')
+    .eq('id', orderId)
+    .single();
+
+  const serviceFee = order?.service_fee_amount || 0;
+  const vatAmount = order?.vat_amount || 0;
+  const total = subtotal + serviceFee + vatAmount;
+
+  await supabase
+    .from('sales_orders')
+    .update({
+      subtotal_amount: subtotal,
+      total_amount: total,
+      updated_by: userId,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', orderId);
+}
+
+export default router;
+

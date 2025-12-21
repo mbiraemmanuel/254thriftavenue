@@ -26,7 +26,13 @@ import {
     Receipt as BillsIcon,
     Category as SKUsIcon,
     Storage as ContainersIcon,
+    Warehouse as WarehouseIcon,
     QrCodeScanner as ReceivingIcon,
+    QrCodeScanner as BarcodeIcon,
+    PointOfSale as SalesIcon,
+    Assessment as ReportsIcon,
+    Settings as SettingsIcon,
+    TrendingUp as FXIcon,
     Logout as LogoutIcon,
     Menu as MenuIcon,
   } from '@mui/icons-material';
@@ -62,8 +68,16 @@ const Layout: React.FC = () => {
     const baseItems = [
       { text: 'Dashboard', path: '/dashboard', icon: <DashboardIcon />, roles: ['admin', 'manager', 'warehouse_staff', 'accountant', 'viewer'] },
       { text: 'SKUs', path: '/skus', icon: <SKUsIcon />, roles: ['admin', 'manager', 'viewer'] },
+      { text: 'Warehouses', path: '/warehouses', icon: <WarehouseIcon />, roles: ['admin', 'manager'] },
       { text: 'Containers', path: '/containers', icon: <ContainersIcon />, roles: ['admin', 'manager', 'warehouse_staff', 'viewer'] },
       { text: 'Receiving', path: '/receiving', icon: <ReceivingIcon />, roles: ['admin', 'manager', 'warehouse_staff'] },
+      { text: 'Bale Labels', path: '/bales/labels', icon: <BarcodeIcon />, roles: ['admin', 'manager', 'warehouse_staff'] },
+      { text: 'Sales', path: '/sales', icon: <SalesIcon />, roles: ['admin', 'manager', 'warehouse_staff', 'accountant'] },
+      { text: 'Reports', path: '/reports', icon: <ReportsIcon />, roles: ['admin', 'manager', 'accountant'] },
+      { text: 'Account Settings', path: '/settings/account', icon: <SettingsIcon />, roles: ['admin', 'manager', 'warehouse_staff', 'accountant', 'viewer'] },
+      { text: 'Settings', path: '/settings/users', icon: <SettingsIcon />, roles: ['admin'] },
+      { text: 'System Settings', path: '/settings/system', icon: <SettingsIcon />, roles: ['admin', 'manager'] },
+      { text: 'FX Rates', path: '/settings/fx-rates', icon: <FXIcon />, roles: ['admin', 'manager'] },
       { text: 'Companies', path: '/companies', icon: <BusinessIcon />, roles: ['admin', 'manager', 'accountant', 'viewer'] },
       { text: 'Deals', path: '/deals', icon: <DealsIcon />, roles: ['admin', 'manager', 'accountant', 'viewer'] },
       { text: 'Shipments', path: '/shipments', icon: <ShipmentsIcon />, roles: ['admin', 'manager', 'warehouse_staff', 'viewer'] },
@@ -144,7 +158,16 @@ const Layout: React.FC = () => {
                     color="warning"
                   />
                 )}
-                <Typography variant="body2" sx={{ display: { xs: 'none', sm: 'block' } }}>
+                <Typography 
+                  variant="body2" 
+                  sx={{ 
+                    display: { xs: 'none', sm: 'block' },
+                    cursor: 'pointer',
+                    '&:hover': { textDecoration: 'underline' }
+                  }}
+                  onClick={() => navigate('/settings/account')}
+                  title="Account Settings"
+                >
                   {profile.full_name || user?.email}
                 </Typography>
               </>

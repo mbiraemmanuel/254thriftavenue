@@ -1,0 +1,262 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Box,
+  Paper,
+  Typography,
+  Button,
+  TextField,
+  FormControl,
+  InputLabel,
+  Select,
+  MenuItem,
+  Grid,
+  CircularProgress,
+  Alert,
+  Divider,
+} from '@mui/material';
+import { Save as SaveIcon } from '@mui/icons-material';
+import apiClient from '../../services/apiClient';
+import { useAuth } from '../../contexts/AuthContext';
+import { AppSettings, UpdateAppSettingsRequest, CURRENCIES } from '../../types/appSettings';
+import toast from 'react-hot-toast';
+
+const SystemSettingsPage: React.FC = () => {
+  const { profile } = useAuth();
+  const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [formData, setFormData] = useState<UpdateAppSettingsRequest>({
+    brand_name: '',
+    primary_color: '#000000',
+    secondary_color: '#FFFFFF',
+    logo_url: null,
+    default_reporting_currency: 'USD',
+    default_supply_currency: 'USD',
+    default_sales_currency: 'KES',
+    invoice_footer_text: null,
+  });
+
+  useEffect(() => {
+    if (profile && ['admin', 'manager'].includes(profile.role)) {
+      loadSettings();
+    }
+  }, [profile]);
+
+  const loadSettings = async () => {
+    try {
+      setLoading(true);
+      const response = await apiClient.get('/api/app-settings');
+      const data = response.data.data;
+      setSettings(data);
+      setFormData({
+        brand_name: data.brand_name || '',
+        primary_color: data.primary_color || '#000000',
+        secondary_color: data.secondary_color || '#FFFFFF',
+        logo_url: data.logo_url || null,
+        default_reporting_currency: data.default_reporting_currency || 'USD',
+        default_supply_currency: data.default_supply_currency || 'USD',
+        default_sales_currency: data.default_sales_currency || 'KES',
+        invoice_footer_text: data.invoice_footer_text || null,
+      });
+    } catch (error: any) {
+      console.error('Error loading app settings:', error);
+      toast.error('Failed to load system settings');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSave = async () => {
+    try {
+      setSaving(true);
+      const response = await apiClient.put('/api/app-settings', formData);
+      setSettings(response.data.data);
+      toast.success('System settings saved successfully');
+    } catch (error: any) {
+      console.error('Error saving app settings:', error);
+      toast.error(error.response?.data?.error?.message || 'Failed to save system settings');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleChange = (field: keyof UpdateAppSettingsRequest, value: any) => {
+    setFormData(prev => ({ ...prev, [field]: value }));
+  };
+
+  if (!profile || !['admin', 'manager'].includes(profile.role)) {
+    return (
+      <Box>
+        <Alert severity="error">
+          You do not have permission to access system settings. Admin or Manager role required.
+        </Alert>
+      </Box>
+    );
+  }
+
+  if (loading) {
+    return (
+      <Box display="flex" justifyContent="center" alignItems="center" minHeight="400px">
+        <CircularProgress />
+      </Box>
+    );
+  }
+
+  return (
+    <Box>
+      <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
+        <Typography variant="h4" component="h1">
+          System Settings
+        </Typography>
+        <Button
+          variant="contained"
+          startIcon={<SaveIcon />}
+          onClick={handleSave}
+          disabled={saving}
+        >
+          {saving ? 'Saving...' : 'Save Settings'}
+        </Button>
+      </Box>
+
+      <Paper sx={{ p: 3 }}>
+        <Grid container spacing={3}>
+          {/* Branding Section */}
+          <Grid item xs={12}>
+            <Typography variant="h6" gutterBottom>
+              Branding
+            </Typography>
+            <Divider sx={{ mb: 2 }} />
+          </Grid>
+
+          <Grid item xs={12} md={6}>
+            <TextField
+              fullWidth
+              label="Brand Name"
+              value={formData.brand_name || ''}
+              onChange={(e) => handleChange('brand_name', e.target.value)}
+              required
+            />
+          </Grid>
+
+          <Grid item xs={12} md={6}>
+            <TextField
+              fullWidth
+              label="Logo URL"
+              value={formData.logo_url || ''}
+              onChange={(e) => handleChange('logo_url', e.target.value || null)}
+              placeholder="https://example.com/logo.png"
+              helperText="URL to your company logo image"
+            />
+          </Grid>
+
+          <Grid item xs={12} md={6}>
+            <TextField
+              fullWidth
+              label="Primary Color"
+              type="color"
+              value={formData.primary_color || '#000000'}
+              onChange={(e) => handleChange('primary_color', e.target.value)}
+              InputLabelProps={{ shrink: true }}
+              helperText="Main brand color"
+            />
+          </Grid>
+
+          <Grid item xs={12} md={6}>
+            <TextField
+              fullWidth
+              label="Secondary Color"
+              type="color"
+              value={formData.secondary_color || '#FFFFFF'}
+              onChange={(e) => handleChange('secondary_color', e.target.value)}
+              InputLabelProps={{ shrink: true }}
+              helperText="Secondary brand color"
+            />
+          </Grid>
+
+          {/* Currency Settings Section */}
+          <Grid item xs={12}>
+            <Typography variant="h6" gutterBottom sx={{ mt: 2 }}>
+              Default Currency Settings
+            </Typography>
+            <Divider sx={{ mb: 2 }} />
+          </Grid>
+
+          <Grid item xs={12} md={4}>
+            <FormControl fullWidth>
+              <InputLabel>Default Reporting Currency</InputLabel>
+              <Select
+                value={formData.default_reporting_currency || 'USD'}
+                label="Default Reporting Currency"
+                onChange={(e) => handleChange('default_reporting_currency', e.target.value)}
+              >
+                {CURRENCIES.map((currency) => (
+                  <MenuItem key={currency.value} value={currency.value}>
+                    {currency.label}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+          </Grid>
+
+          <Grid item xs={12} md={4}>
+            <FormControl fullWidth>
+              <InputLabel>Default Supply Currency</InputLabel>
+              <Select
+                value={formData.default_supply_currency || 'USD'}
+                label="Default Supply Currency"
+                onChange={(e) => handleChange('default_supply_currency', e.target.value)}
+              >
+                {CURRENCIES.map((currency) => (
+                  <MenuItem key={currency.value} value={currency.value}>
+                    {currency.label}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+          </Grid>
+
+          <Grid item xs={12} md={4}>
+            <FormControl fullWidth>
+              <InputLabel>Default Sales Currency</InputLabel>
+              <Select
+                value={formData.default_sales_currency || 'KES'}
+                label="Default Sales Currency"
+                onChange={(e) => handleChange('default_sales_currency', e.target.value)}
+              >
+                {CURRENCIES.map((currency) => (
+                  <MenuItem key={currency.value} value={currency.value}>
+                    {currency.label}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+          </Grid>
+
+          {/* Invoice Settings Section */}
+          <Grid item xs={12}>
+            <Typography variant="h6" gutterBottom sx={{ mt: 2 }}>
+              Invoice Settings
+            </Typography>
+            <Divider sx={{ mb: 2 }} />
+          </Grid>
+
+          <Grid item xs={12}>
+            <TextField
+              fullWidth
+              label="Invoice Footer Text"
+              value={formData.invoice_footer_text || ''}
+              onChange={(e) => handleChange('invoice_footer_text', e.target.value || null)}
+              multiline
+              rows={3}
+              placeholder="Thank you for your business!"
+              helperText="Text to display at the bottom of invoices"
+            />
+          </Grid>
+        </Grid>
+      </Paper>
+    </Box>
+  );
+};
+
+export default SystemSettingsPage;
+

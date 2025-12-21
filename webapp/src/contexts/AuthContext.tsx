@@ -10,6 +10,7 @@ interface AuthContextType {
   loading: boolean;
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
+  loadProfile: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -31,6 +32,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
   const initializedRef = useRef(false);
+  const mountedRef = useRef(true);
 
   const loadProfile = useCallback(async (userId: string) => {
     try {
@@ -39,14 +41,20 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       // Try to fetch profile from backend API
       const response = await apiClient.get('/api/auth/profile');
       
+      if (!mountedRef.current) return;
+      
       if (response.data?.profile) {
         console.log('Profile loaded successfully');
-        setProfile(response.data.profile);
+        if (mountedRef.current) {
+          setProfile(response.data.profile);
+        }
         return;
       }
       
       throw new Error('No profile in response');
     } catch (error: any) {
+      if (!mountedRef.current) return;
+      
       console.error('Error loading profile from backend:', error);
       
       // If 401, session is invalid - sign out
@@ -57,8 +65,10 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         } catch (signOutError) {
           console.error('Error signing out:', signOutError);
         }
-        setUser(null);
-        setProfile(null);
+        if (mountedRef.current) {
+          setUser(null);
+          setProfile(null);
+        }
         return;
       }
       
@@ -67,12 +77,19 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         console.log('Profile not found (404), attempting bootstrap...');
         try {
           const bootstrapResponse = await apiClient.post('/api/auth/bootstrap');
+          
+          if (!mountedRef.current) return;
+          
           if (bootstrapResponse.data?.profile) {
             console.log('Profile bootstrapped successfully');
-            setProfile(bootstrapResponse.data.profile);
+            if (mountedRef.current) {
+              setProfile(bootstrapResponse.data.profile);
+            }
             return;
           }
         } catch (bootstrapError: any) {
+          if (!mountedRef.current) return;
+          
           console.error('Error bootstrapping profile:', bootstrapError);
           // If bootstrap also fails with 401, session is invalid
           if (bootstrapError.response?.status === 401) {
@@ -81,8 +98,10 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
             } catch (signOutError) {
               console.error('Error signing out:', signOutError);
             }
-            setUser(null);
-            setProfile(null);
+            if (mountedRef.current) {
+              setUser(null);
+              setProfile(null);
+            }
             return;
           }
         }
@@ -104,9 +123,13 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
             .eq('id', userId)
             .single();
           
+          if (!mountedRef.current) return;
+          
           if (!supabaseError && data) {
             console.log('Profile loaded from Supabase fallback');
-            setProfile(data);
+            if (mountedRef.current) {
+              setProfile(data);
+            }
             return;
           } else if (supabaseError && supabaseError.code === 'PGRST116') {
             // Profile doesn't exist in Supabase either - that's okay, user can still use the app
@@ -116,6 +139,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
             console.error('Supabase fallback error:', supabaseError);
           }
         } catch (supabaseFallbackError) {
+          if (!mountedRef.current) return;
           console.error('Supabase fallback failed:', supabaseFallbackError);
         }
       }
@@ -124,13 +148,13 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   }, []);
 
   useEffect(() => {
-    let mounted = true;
+    mountedRef.current = true;
     let loadingTimeout: NodeJS.Timeout | null = null;
 
     // Safety timeout - ensure loading never stays true forever (reduced to 2 seconds for faster UX)
     if (loadingTimeout) clearTimeout(loadingTimeout);
     loadingTimeout = setTimeout(() => {
-      if (mounted) {
+      if (mountedRef.current) {
         console.warn('Loading timeout reached, forcing loading to false');
         setLoading(false);
       }
@@ -141,33 +165,39 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       try {
         const { data: { session }, error } = await supabase.auth.getSession();
         
-        if (!mounted) return;
+        if (!mountedRef.current) return;
         
         if (error) {
           console.error('Error getting initial session:', error);
-          setUser(null);
-          setProfile(null);
-          setLoading(false);
+          if (mountedRef.current) {
+            setUser(null);
+            setProfile(null);
+            setLoading(false);
+          }
           return;
         }
 
         if (session?.user) {
           initializedRef.current = true;
           // Set user immediately - don't wait for profile
-          setUser(session.user);
-          setLoading(false); // Allow app to render immediately
+          if (mountedRef.current) {
+            setUser(session.user);
+            setLoading(false); // Allow app to render immediately
+          }
           // Load profile in background (non-blocking)
           loadProfile(session.user.id).catch(err => {
             console.error('Background profile load failed:', err);
           });
         } else {
-          setUser(null);
-          setProfile(null);
-          setLoading(false);
+          if (mountedRef.current) {
+            setUser(null);
+            setProfile(null);
+            setLoading(false);
+          }
         }
       } catch (error) {
         console.error('Error initializing auth:', error);
-        if (mounted) {
+        if (mountedRef.current) {
           setUser(null);
           setProfile(null);
           setLoading(false);
@@ -182,49 +212,63 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange(async (event, session) => {
-      if (!mounted) return;
+      if (!mountedRef.current) return;
       
       console.log('Auth state change:', event, session?.user?.email || 'no user');
       
       // Handle different auth events
       if (event === 'SIGNED_IN' && session?.user) {
-        setUser(session.user);
-        setLoading(false); // Don't block on profile load
+        if (mountedRef.current) {
+          setUser(session.user);
+          setLoading(false); // Don't block on profile load
+        }
         // Load profile in background
         loadProfile(session.user.id).catch(err => {
           console.error('Background profile load failed:', err);
         });
       } else if (event === 'SIGNED_OUT') {
         if (loadingTimeout) clearTimeout(loadingTimeout);
-        setUser(null);
-        setProfile(null);
-        setLoading(false);
+        if (mountedRef.current) {
+          setUser(null);
+          setProfile(null);
+          setLoading(false);
+        }
       } else if (event === 'TOKEN_REFRESHED' && session?.user) {
         // Token was refreshed - just update user, don't reload profile
         console.log('Token refreshed for user:', session.user.email);
-        setUser(session.user);
+        if (mountedRef.current) {
+          setUser(session.user);
+        }
         // Don't change loading state on token refresh
       } else if (event === 'USER_UPDATED' && session?.user) {
         // User metadata was updated
-        setUser(session.user);
+        if (mountedRef.current) {
+          setUser(session.user);
+        }
       } else if (event === 'INITIAL_SESSION') {
         // This might fire after we've already initialized, so only handle if we haven't initialized yet
         if (session?.user && !initializedRef.current) {
           initializedRef.current = true;
-          setUser(session.user);
-          setLoading(false); // Don't block on profile load
+          if (mountedRef.current) {
+            setUser(session.user);
+            setLoading(false); // Don't block on profile load
+          }
           // Load profile in background
           loadProfile(session.user.id).catch(err => {
             console.error('Background profile load failed:', err);
           });
         } else if (!session?.user) {
-          setUser(null);
-          setProfile(null);
-          setLoading(false);
+          if (mountedRef.current) {
+            setUser(null);
+            setProfile(null);
+            setLoading(false);
+          }
         }
       } else if (session?.user) {
         // Handle any other events with a valid session
-        setUser(session.user);
+        if (mountedRef.current) {
+          setUser(session.user);
+        }
         if (event !== 'TOKEN_REFRESHED') {
           // Only load profile if it's not a token refresh - do it in background
           loadProfile(session.user.id).catch(err => {
@@ -234,14 +278,16 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       } else {
         // No session - user is logged out
         if (loadingTimeout) clearTimeout(loadingTimeout);
-        setUser(null);
-        setProfile(null);
-        setLoading(false);
+        if (mountedRef.current) {
+          setUser(null);
+          setProfile(null);
+          setLoading(false);
+        }
       }
     });
 
     return () => {
-      mounted = false;
+      mountedRef.current = false;
       if (loadingTimeout) clearTimeout(loadingTimeout);
       subscription.unsubscribe();
     };
@@ -288,8 +334,14 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
   };
 
+  const reloadProfile = async () => {
+    if (user?.id) {
+      await loadProfile(user.id);
+    }
+  };
+
   return (
-    <AuthContext.Provider value={{ user, profile, loading, signIn, signOut }}>
+    <AuthContext.Provider value={{ user, profile, loading, signIn, signOut, loadProfile: reloadProfile }}>
       {children}
     </AuthContext.Provider>
   );

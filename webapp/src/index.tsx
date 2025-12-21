@@ -9,6 +9,7 @@ import { Toaster } from 'react-hot-toast';
 import App from './App';
 import { AuthProvider } from './contexts/AuthContext';
 import { ThemeProvider, useTheme } from './contexts/ThemeContext';
+import './styles/print.css';
 
 const queryClient = new QueryClient({
   defaultOptions: {

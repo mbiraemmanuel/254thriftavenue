@@ -48,6 +48,15 @@ import authRoutes from './routes/auth';
 import skuRoutes from './routes/skus';
 import containerRoutes from './routes/containers';
 import receivingRoutes from './routes/receiving';
+import salesRoutes from './routes/sales';
+import customerRoutes from './routes/customers';
+import reportRoutes from './routes/reports';
+import userRoutes from './routes/users';
+import fxRateRoutes from './routes/fxRates';
+import baleRoutes from './routes/bales';
+import appSettingsRoutes from './routes/appSettings';
+import warehouseRoutes from './routes/warehouses';
+import { startFXRateJob } from './jobs/fxRateJob';
 
 const app = express();
 const BASE_PORT = 3001; // Different port from webapp
@@ -175,6 +184,14 @@ app.use('/api/auth', authRoutes);
 app.use('/api/skus', skuRoutes);
 app.use('/api/containers', containerRoutes);
 app.use('/api/receiving', receivingRoutes);
+app.use('/api/sales', salesRoutes);
+app.use('/api/customers', customerRoutes);
+app.use('/api/reports', reportRoutes);
+app.use('/api/users', userRoutes);
+app.use('/api/fx-rates', fxRateRoutes);
+app.use('/api/bales', baleRoutes);
+app.use('/api/app-settings', appSettingsRoutes);
+app.use('/api/warehouses', warehouseRoutes);
 // app.use('/api/companies', companyRoutes);
 // app.use('/api/deals', dealRoutes);
 // app.use('/api/shipments', shipmentRoutes);
@@ -218,6 +235,9 @@ if (process.env.NODE_ENV !== 'production') {
     try {
       // Connect to database
       await connectDatabase();
+      
+      // Start FX rate scheduled job
+      startFXRateJob();
       
       detect(BASE_PORT).then((port: number) => {
         app.listen(port, () => {
