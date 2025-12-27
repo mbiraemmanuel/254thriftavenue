@@ -69,11 +69,15 @@ router.post('/bootstrap', authenticateToken, async (req: Request, res: Response)
     }
 
     // Create new profile with default values
+    const emailPrefix = req.user!.email?.split('@')[0] || 'User';
     const { data: newProfile, error: createError } = await supabase
       .from('profiles')
       .insert({
         id: userId,
-        full_name: req.user!.email?.split('@')[0] || 'User',
+        first_name: emailPrefix,
+        middle_initial: null,
+        last_name: null,
+        full_name: emailPrefix, // Deprecated, kept for backward compatibility
         role: 'viewer', // Default role
         test_mode_enabled: false,
         preferred_supply_currency: 'USD',

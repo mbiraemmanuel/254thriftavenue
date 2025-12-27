@@ -28,16 +28,19 @@ const getSupabaseClient = () => {
 
 const router = Router();
 
-// Get all customers
+// DEPRECATED: This route is kept for backward compatibility
+// It now redirects to companies with is_buyer=true filter
+// Get all customers (now companies with is_buyer=true)
 router.get('/', authenticateUser, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
 
     const { data, error } = await supabase
-      .from('customers')
+      .from('companies')
       .select('*')
       .eq('is_test', isTest)
+      .eq('is_buyer', true)
       .eq('is_active', true)
       .order('name', { ascending: true });
 
@@ -48,7 +51,7 @@ router.get('/', authenticateUser, async (req: Request, res: Response) => {
       data,
     });
   } catch (error: any) {
-    console.error('Error fetching customers:', error);
+    console.error('Error fetching customers (companies):', error);
     res.status(500).json({
       success: false,
       error: {
@@ -58,7 +61,9 @@ router.get('/', authenticateUser, async (req: Request, res: Response) => {
   }
 });
 
-// Create customer
+// DEPRECATED: This route is kept for backward compatibility
+// It now creates a company with is_buyer=true
+// Create customer (now creates a company with is_buyer=true)
 router.post('/', authenticateUser, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
@@ -75,11 +80,15 @@ router.post('/', authenticateUser, async (req: Request, res: Response) => {
       });
     }
 
+    // Create company with is_buyer=true
+    // Use company_name if provided, otherwise use name as company name
+    const companyName = company_name || name;
+
     const { data, error } = await supabase
-      .from('customers')
+      .from('companies')
       .insert({
-        name,
-        company_name: company_name || null,
+        name: companyName,
+        is_buyer: true,
         phone: phone || null,
         email: email || null,
         address: address || null,
@@ -93,12 +102,29 @@ router.post('/', authenticateUser, async (req: Request, res: Response) => {
 
     if (error) throw error;
 
+    // If company_name was different from name, create a contact
+    if (company_name && company_name !== name) {
+      await supabase
+        .from('contacts')
+        .insert({
+          company_id: data.id,
+          full_name: name,
+          phone: phone || null,
+          email: email || null,
+          is_primary: true,
+          is_active: true,
+          is_test: isTest,
+          created_by: userId,
+          updated_by: userId,
+        });
+    }
+
     res.status(201).json({
       success: true,
       data,
     });
   } catch (error: any) {
-    console.error('Error creating customer:', error);
+    console.error('Error creating customer (company):', error);
     res.status(500).json({
       success: false,
       error: {

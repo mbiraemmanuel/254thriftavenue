@@ -3,25 +3,10 @@ export type PaymentMethod = 'cash' | 'mpesa' | 'bank_transfer' | 'credit';
 export type PaymentStatus = 'unpaid' | 'partial' | 'paid';
 export type CurrencyCode = 'USD' | 'KES' | 'CNY';
 
-export interface Customer {
-  id: string;
-  name: string;
-  company_name?: string | null;
-  phone?: string | null;
-  email?: string | null;
-  address?: string | null;
-  is_active: boolean;
-  is_test: boolean;
-  created_by?: string | null;
-  created_at: string;
-  updated_by?: string | null;
-  updated_at: string;
-}
-
 export interface SalesOrder {
   id: string;
   order_number: string;
-  customer_id: string;
+  company_id: string;
   warehouse_id: string;
   order_date: string;
   status: SalesOrderStatus;
@@ -62,11 +47,11 @@ export interface SalesOrderLine {
 
 export interface SalesOrderWithLines extends SalesOrder {
   lines?: SalesOrderLine[];
-  customer?: Customer;
+  company?: any; // Company type from company.ts
 }
 
 export interface CreateSalesOrderRequest {
-  customer_id: string;
+  company_id: string;
   warehouse_id: string;
   currency_code?: CurrencyCode;
   payment_method?: PaymentMethod;

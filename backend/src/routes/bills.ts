@@ -1,0 +1,351 @@
+import { Router, Request, Response } from 'express';
+import { createClient } from '@supabase/supabase-js';
+import { config } from 'dotenv';
+import path from 'path';
+import { authenticateUser, authorizeRoles } from '../middleware/auth';
+import { getFXRateForDate } from '../utils/fxRateHelper';
+import { convertCurrency, roundCurrency } from '../utils/currency';
+import { CurrencyCode } from '../types/fx';
+
+//Load environment variables
+const envPath = path.resolve(__dirname, '../../.env');
+config({ path: envPath });
+
+//Get Supabase client helper
+const getSupabaseClient = () => {
+  let supabaseUrl = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
+  supabaseUrl = supabaseUrl.replace(/\/+$/, '');
+  const supabaseServiceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  
+  if (!supabaseUrl || !supabaseServiceKey) {
+    throw new Error('Supabase configuration missing');
+  }
+  
+  return createClient(supabaseUrl, supabaseServiceKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+  });
+};
+
+const router = Router();
+
+//Generate bill number
+const generateBillNumber = async (supabase: any, isTest: boolean): Promise<string> => {
+  const prefix = isTest ? 'TEST-BILL-' : 'BILL-';
+  const year = new Date().getFullYear();
+  
+  //Get the latest bill number for this year
+  const { data: latestBill } = await supabase
+    .from('bills')
+    .select('bill_number')
+    .eq('is_test', isTest)
+    .like('bill_number', `${prefix}${year}-%`)
+    .order('bill_number', { ascending: false })
+    .limit(1)
+    .single();
+
+  let sequence = 1;
+  if (latestBill?.bill_number) {
+    const match = latestBill.bill_number.match(/-(\d+)$/);
+    if (match) {
+      sequence = parseInt(match[1], 10) + 1;
+    }
+  }
+
+  return `${prefix}${year}-${sequence.toString().padStart(4, '0')}`;
+};
+
+//Get all bills (with filters)
+router.get('/', authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const supabase = getSupabaseClient();
+    const isTest = req.user?.profile?.test_mode_enabled || false;
+    const { status, company_id, shipment_id } = req.query;
+
+    let query = supabase
+      .from('bills')
+      .select(`
+        *,
+        companies(name),
+        shipments(shipment_number)
+      `)
+      .eq('is_test', isTest);
+
+    if (status) {
+      query = query.eq('status', status as string);
+    }
+
+    if (company_id) {
+      query = query.eq('company_id', company_id as string);
+    }
+
+    if (shipment_id) {
+      query = query.eq('shipment_id', shipment_id as string);
+    }
+
+    query = query.order('created_at', { ascending: false });
+
+    const { data, error } = await query;
+
+    if (error) throw error;
+
+    res.status(200).json({
+      success: true,
+      data: data || [],
+    });
+  } catch (error: any) {
+    console.error('Error fetching bills:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message || 'Failed to fetch bills',
+    });
+  }
+});
+
+//Get bill by ID
+router.get('/:id', authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const supabase = getSupabaseClient();
+    const isTest = req.user?.profile?.test_mode_enabled || false;
+    const { id } = req.params;
+
+    const { data: bill, error } = await supabase
+      .from('bills')
+      .select(`
+        *,
+        companies(name, address, city, country, phone, email),
+        shipments(shipment_number, direction, status)
+      `)
+      .eq('id', id)
+      .eq('is_test', isTest)
+      .single();
+
+    if (error) throw error;
+    if (!bill) {
+      return res.status(404).json({
+        success: false,
+        error: 'Bill not found',
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      data: bill,
+    });
+  } catch (error: any) {
+    console.error('Error fetching bill:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message || 'Failed to fetch bill',
+    });
+  }
+});
+
+//Create bill
+router.post('/', authenticateUser, authorizeRoles(['admin', 'manager', 'accountant']), async (req: Request, res: Response) => {
+  try {
+    const supabase = getSupabaseClient();
+    const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userId = req.user?.id;
+
+    const {
+      company_id,
+      shipment_id,
+      issue_date,
+      due_date,
+      amount,
+      currency_code,
+      status = 'draft',
+      notes,
+    } = req.body;
+
+    if (!company_id || !issue_date || !amount) {
+      return res.status(400).json({
+        success: false,
+        error: 'company_id, issue_date, and amount are required',
+      });
+    }
+
+    //Generate bill number
+    const billNumber = await generateBillNumber(supabase, isTest);
+
+    //Get FX rate for issue date
+    const fxRate = await getFXRateForDate(supabase, issue_date);
+    
+    let amountReportingCurrency = null;
+    if (amount && currency_code && fxRate) {
+      amountReportingCurrency = convertCurrency(
+        Number(amount),
+        currency_code as CurrencyCode,
+        'USD',
+        fxRate
+      );
+      amountReportingCurrency = roundCurrency(amountReportingCurrency);
+    }
+
+    const { data: bill, error } = await supabase
+      .from('bills')
+      .insert({
+        bill_number: billNumber,
+        company_id,
+        shipment_id,
+        issue_date,
+        due_date,
+        amount: Number(amount),
+        currency_code: currency_code || 'USD',
+        fx_rate_id: fxRate?.id || null,
+        amount_reporting_currency: amountReportingCurrency,
+        status,
+        notes,
+        is_test: isTest,
+        created_by: userId,
+        updated_by: userId,
+      })
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    res.status(201).json({
+      success: true,
+      data: bill,
+    });
+  } catch (error: any) {
+    console.error('Error creating bill:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message || 'Failed to create bill',
+    });
+  }
+});
+
+//Update bill
+router.patch('/:id', authenticateUser, authorizeRoles(['admin', 'manager', 'accountant']), async (req: Request, res: Response) => {
+  try {
+    const supabase = getSupabaseClient();
+    const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userId = req.user?.id;
+    const { id } = req.params;
+
+    //Check if bill exists
+    const { data: existingBill, error: fetchError } = await supabase
+      .from('bills')
+      .select('id, issue_date, currency_code, amount')
+      .eq('id', id)
+      .eq('is_test', isTest)
+      .single();
+
+    if (fetchError || !existingBill) {
+      return res.status(404).json({
+        success: false,
+        error: 'Bill not found',
+      });
+    }
+
+    const updateData: any = {
+      updated_by: userId,
+      updated_at: new Date().toISOString(),
+    };
+
+    //Only update provided fields
+    if (req.body.company_id !== undefined) updateData.company_id = req.body.company_id;
+    if (req.body.shipment_id !== undefined) updateData.shipment_id = req.body.shipment_id;
+    if (req.body.issue_date !== undefined) updateData.issue_date = req.body.issue_date;
+    if (req.body.due_date !== undefined) updateData.due_date = req.body.due_date;
+    if (req.body.status !== undefined) updateData.status = req.body.status;
+    if (req.body.notes !== undefined) updateData.notes = req.body.notes;
+
+    //Handle amount and FX conversion
+    if (req.body.amount !== undefined || req.body.currency_code !== undefined || req.body.issue_date !== undefined) {
+      const amount = req.body.amount !== undefined ? req.body.amount : existingBill.amount;
+      const currencyCode = req.body.currency_code !== undefined ? req.body.currency_code : existingBill.currency_code;
+      const issueDate = req.body.issue_date !== undefined ? req.body.issue_date : existingBill.issue_date;
+
+      if (amount !== undefined) updateData.amount = Number(amount);
+      if (currencyCode !== undefined) updateData.currency_code = currencyCode;
+
+      //Recalculate FX conversion if amount or currency changed
+      if (amount && currencyCode && issueDate) {
+        const fxRate = await getFXRateForDate(supabase, issueDate);
+        
+        if (fxRate) {
+          updateData.fx_rate_id = fxRate.id;
+          const amountReportingCurrency = convertCurrency(
+            Number(amount),
+            currencyCode as CurrencyCode,
+            'USD',
+            fxRate
+          );
+          updateData.amount_reporting_currency = roundCurrency(amountReportingCurrency);
+        }
+      }
+    }
+
+    const { data: bill, error } = await supabase
+      .from('bills')
+      .update(updateData)
+      .eq('id', id)
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    res.status(200).json({
+      success: true,
+      data: bill,
+    });
+  } catch (error: any) {
+    console.error('Error updating bill:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message || 'Failed to update bill',
+    });
+  }
+});
+
+//Delete bill
+router.delete('/:id', authenticateUser, authorizeRoles(['admin', 'manager']), async (req: Request, res: Response) => {
+  try {
+    const supabase = getSupabaseClient();
+    const isTest = req.user?.profile?.test_mode_enabled || false;
+    const { id } = req.params;
+
+    //Check if bill exists
+    const { data: existingBill, error: fetchError } = await supabase
+      .from('bills')
+      .select('id')
+      .eq('id', id)
+      .eq('is_test', isTest)
+      .single();
+
+    if (fetchError || !existingBill) {
+      return res.status(404).json({
+        success: false,
+        error: 'Bill not found',
+      });
+    }
+
+    const { error } = await supabase
+      .from('bills')
+      .delete()
+      .eq('id', id);
+
+    if (error) throw error;
+
+    res.status(200).json({
+      success: true,
+      message: 'Bill deleted successfully',
+    });
+  } catch (error: any) {
+    console.error('Error deleting bill:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message || 'Failed to delete bill',
+    });
+  }
+});
+
+export default router;
+

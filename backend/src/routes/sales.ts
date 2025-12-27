@@ -40,7 +40,7 @@ router.get('/orders', authenticateUser, async (req: Request, res: Response) => {
 
     const { data, error } = await supabase
       .from('sales_orders')
-      .select('*, customers(*), warehouses(code, name)')
+      .select('*, companies(*), warehouses(code, name)')
       .eq('is_test', isTest)
       .order('created_at', { ascending: false });
 
@@ -71,7 +71,7 @@ router.get('/orders/:id', authenticateUser, async (req: Request, res: Response) 
     // Get order
     const { data: order, error: orderError } = await supabase
       .from('sales_orders')
-      .select('*, customers(*), warehouses(code, name)')
+      .select('*, companies(*), warehouses(code, name)')
       .eq('id', id)
       .eq('is_test', isTest)
       .single();
@@ -114,11 +114,11 @@ router.post('/orders', authenticateUser, async (req: Request, res: Response) => 
     const isTest = req.user?.profile?.test_mode_enabled || false;
     const orderData: CreateSalesOrderRequest = req.body;
 
-    if (!orderData.customer_id || !orderData.warehouse_id) {
+    if (!orderData.company_id || !orderData.warehouse_id) {
       return res.status(400).json({
         success: false,
         error: {
-          message: 'customer_id and warehouse_id are required',
+          message: 'company_id and warehouse_id are required',
         },
       });
     }
@@ -141,7 +141,7 @@ router.post('/orders', authenticateUser, async (req: Request, res: Response) => 
       .from('sales_orders')
       .insert({
         order_number: orderNumber || `SO-${Date.now()}`,
-        customer_id: orderData.customer_id,
+        company_id: orderData.company_id,
         warehouse_id: orderData.warehouse_id,
         status: 'draft',
         currency_code: orderData.currency_code || 'KES',

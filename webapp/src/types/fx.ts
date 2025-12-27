@@ -19,3 +19,9 @@ export interface CreateFXRateRequest {
   kes_to_cny?: number | null;
 }
 
+export const CURRENCIES: { value: CurrencyCode; label: string }[] = [
+  { value: 'USD', label: 'USD' },
+  { value: 'KES', label: 'KES' },
+  { value: 'CNY', label: 'CNY' },
+];
+

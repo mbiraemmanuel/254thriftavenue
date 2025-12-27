@@ -83,7 +83,7 @@ const SalesOrdersPage: React.FC = () => {
           <TableHead>
             <TableRow>
               <TableCell>Order Number</TableCell>
-              <TableCell>Customer</TableCell>
+              <TableCell>Company</TableCell>
               <TableCell>Date</TableCell>
               <TableCell>Status</TableCell>
               <TableCell>Total Amount</TableCell>
@@ -109,7 +109,7 @@ const SalesOrdersPage: React.FC = () => {
                     </Typography>
                   </TableCell>
                   <TableCell>
-                    {(order as any).customers?.name || 'Unknown Customer'}
+                    {(order as any).companies?.name || 'Unknown Company'}
                   </TableCell>
                   <TableCell>
                     {new Date(order.order_date).toLocaleDateString()}

@@ -23,7 +23,7 @@ import {
 } from '@mui/icons-material';
 import apiClient from '../../services/apiClient';
 import { downloadCSV, downloadExcel } from '../../utils/export';
-import { Customer } from '../../types/sales';
+import { Company } from '../../types/company';
 import toast from 'react-hot-toast';
 
 interface SalesReportData {
@@ -36,9 +36,9 @@ interface SalesReportData {
     };
   };
   by_customer: Array<{
-    customer_id: string;
-    customer_name: string;
-    company_name: string | null;
+    customer_id: string; // This is actually company_id now
+    customer_name: string; // This is actually company name
+    company_name: string | null; // This will be null now
     order_count: number;
     total_sales: number;
     orders: any[];
@@ -52,11 +52,11 @@ const SalesReportPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [startDate, setStartDate] = useState<string>('');
   const [endDate, setEndDate] = useState<string>('');
-  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [companies, setCompanies] = useState<Company[]>([]);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
 
   useEffect(() => {
-    loadCustomers();
+    loadCompanies();
     loadReport();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -66,12 +66,13 @@ const SalesReportPage: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startDate, endDate, selectedCustomerId]);
 
-  const loadCustomers = async () => {
+  const loadCompanies = async () => {
     try {
-      const response = await apiClient.get('/api/customers');
-      setCustomers(response.data.data || []);
+      // Load companies that are buyers (for sales reports)
+      const response = await apiClient.get('/api/companies?is_buyer=true&is_active=true');
+      setCompanies(response.data.data || []);
     } catch (error: any) {
-      console.error('Error loading customers:', error);
+      console.error('Error loading companies:', error);
     }
   };
 
@@ -189,17 +190,17 @@ const SalesReportPage: React.FC = () => {
           <TextField
             fullWidth
             select
-            label="Customer"
+            label="Company"
             value={selectedCustomerId}
             onChange={(e) => setSelectedCustomerId(e.target.value)}
             SelectProps={{
               native: true,
             }}
           >
-            <option value="">All Customers</option>
-            {customers.map((customer) => (
-              <option key={customer.id} value={customer.id}>
-                {customer.name} {customer.company_name ? `(${customer.company_name})` : ''}
+            <option value="">All Companies</option>
+            {companies.map((company) => (
+              <option key={company.id} value={company.id}>
+                {company.name}
               </option>
             ))}
           </TextField>
@@ -237,7 +238,7 @@ const SalesReportPage: React.FC = () => {
                 <Card>
                   <CardContent>
                     <Typography variant="h6" gutterBottom>
-                      Customers
+                      Companies
                     </Typography>
                     <Typography variant="h4">
                       {data.by_customer.length}
@@ -250,15 +251,15 @@ const SalesReportPage: React.FC = () => {
             <Paper>
               <Box p={2}>
                 <Typography variant="h6" gutterBottom>
-                  Sales by Customer
+                  Sales by Company
                 </Typography>
               </Box>
               <TableContainer>
                 <Table>
                   <TableHead>
                     <TableRow>
-                      <TableCell><strong>Customer</strong></TableCell>
                       <TableCell><strong>Company</strong></TableCell>
+                      <TableCell><strong>Contact</strong></TableCell>
                       <TableCell align="right"><strong>Orders</strong></TableCell>
                       <TableCell align="right"><strong>Total Sales</strong></TableCell>
                     </TableRow>
@@ -276,7 +277,7 @@ const SalesReportPage: React.FC = () => {
                       data.by_customer.map((customer) => (
                         <TableRow key={customer.customer_id}>
                           <TableCell>{customer.customer_name}</TableCell>
-                          <TableCell>{customer.company_name || '-'}</TableCell>
+                          <TableCell>-</TableCell>
                           <TableCell align="right">
                             <Chip label={customer.order_count} size="small" />
                           </TableCell>

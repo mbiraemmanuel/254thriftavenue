@@ -39,7 +39,7 @@ const AppWithTheme: React.FC = () => {
         <AuthProvider>
           <App />
           <Toaster
-            position="top-right"
+            position="top-center"
             toastOptions={{
               duration: 4000,
               style: {
@@ -48,6 +48,9 @@ const AppWithTheme: React.FC = () => {
                 border: `1px solid ${theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)'}`,
                 borderRadius: '12px',
                 boxShadow: theme.shadows[4],
+                fontSize: '1.5rem', // 50% increase from default ~1rem
+                padding: '18px 24px', // 50% increase from default ~12px 16px
+                minWidth: '300px', // Ensure minimum width for better visibility
               },
             }}
           />

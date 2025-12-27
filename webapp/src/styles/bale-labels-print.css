@@ -1,4 +1,4 @@
-/* Print styles for bale labels */
+/* Print styles for bale labels - Optimized for label printers */
 
 @media print {
   /* Hide everything except the labels */
@@ -19,27 +19,74 @@
     width: 100%;
   }
 
-  /* Remove margins and padding for print */
+  /* Optimized page settings for label printing */
   @page {
     margin: 0.5cm;
     size: A4;
+    /* For label printers, you may want to use specific sizes like:
+    size: 4in 6in;  // 4x6 inch labels
+    or
+    size: 3.937in 1.969in;  // 100mm x 50mm labels
+    */
   }
 
   /* Ensure labels don't break across pages */
   .bale-label {
     page-break-inside: avoid;
     break-inside: avoid;
+    margin-bottom: 0.5cm;
   }
 
-  /* Style for print */
+  /* Style for print - optimized for thermal/label printers */
   .bale-label {
     box-shadow: none;
-    border: 1px solid #000 !important;
+    border: 2px solid #000 !important;
+    padding: 0.5cm !important;
+    min-height: 3cm;
+    max-height: 6cm;
   }
 
   /* Hide controls when printing */
-  .MuiBox-root:has(button) {
+  .MuiBox-root:has(button),
+  button,
+  .MuiFormControl-root,
+  .MuiAlert-root {
     display: none !important;
+    visibility: hidden !important;
   }
+
+  /* Optimize barcode for printing */
+  .bale-label svg {
+    max-width: 100%;
+    height: auto;
+  }
+
+  /* Ensure text is readable when printed */
+  .bale-label * {
+    color: #000 !important;
+    background: #fff !important;
+  }
+
+  /* Remove Material-UI spacing that might interfere */
+  .MuiGrid-container {
+    margin: 0 !important;
+  }
+
+  .MuiGrid-item {
+    padding: 0.25cm !important;
+  }
+}
+
+/* Screen preview styles */
+.bale-labels-container {
+  padding: 1rem;
+}
+
+.bale-label {
+  transition: box-shadow 0.2s;
+}
+
+.bale-label:hover {
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
 }
 

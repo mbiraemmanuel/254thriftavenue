@@ -218,10 +218,9 @@ router.get('/sales', authenticateUser, async (req: Request, res: Response) => {
       .from('sales_orders')
       .select(`
         *,
-        customers (
+        companies (
           id,
-          name,
-          company_name
+          name
         )
       `)
       .eq('is_test', isTest)
@@ -235,9 +234,9 @@ router.get('/sales', authenticateUser, async (req: Request, res: Response) => {
       query = query.lte('order_date', endDate as string);
     }
 
-    // Apply customer filter
+    // Apply company filter (for buyers)
     if (customerId) {
-      query = query.eq('customer_id', customerId as string);
+      query = query.eq('company_id', customerId as string);
     }
 
     const { data: orders, error: ordersError } = await query.order('order_date', { ascending: false });
@@ -259,8 +258,8 @@ router.get('/sales', authenticateUser, async (req: Request, res: Response) => {
       lines = orderLines || [];
     }
 
-    // Group by customer
-    const customerMap = new Map<string, {
+    // Group by company (buyers)
+    const companyMap = new Map<string, {
       customer_id: string;
       customer_name: string;
       company_name: string | null;
@@ -270,22 +269,22 @@ router.get('/sales', authenticateUser, async (req: Request, res: Response) => {
     }>();
 
     (orders || []).forEach((order: any) => {
-      const customer = order.customers;
-      if (!customer) return;
+      const company = order.companies;
+      if (!company) return;
 
-      const customerId = customer.id;
-      if (!customerMap.has(customerId)) {
-        customerMap.set(customerId, {
-          customer_id: customerId,
-          customer_name: customer.name,
-          company_name: customer.company_name,
+      const companyId = company.id;
+      if (!companyMap.has(companyId)) {
+        companyMap.set(companyId, {
+          customer_id: companyId,
+          customer_name: company.name,
+          company_name: null, // Companies don't have company_name anymore
           order_count: 0,
           total_sales: 0,
           orders: [],
         });
       }
 
-      const entry = customerMap.get(customerId)!;
+      const entry = companyMap.get(companyId)!;
       entry.order_count += 1;
       entry.total_sales += order.total_amount || 0;
       entry.orders.push(order);

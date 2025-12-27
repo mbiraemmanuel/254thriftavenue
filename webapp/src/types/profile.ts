@@ -4,7 +4,10 @@ export type CurrencyCode = 'USD' | 'KES' | 'CNY';
 
 export interface Profile {
   id: string;
-  full_name: string | null;
+  first_name: string | null;
+  middle_initial: string | null;
+  last_name: string | null;
+  full_name?: string | null; // Deprecated, kept for backward compatibility
   role: UserRole;
   default_warehouse_id: string | null;
   preferred_supply_currency: CurrencyCode;

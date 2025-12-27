@@ -21,7 +21,8 @@ import {
   PictureAsPdf as PdfIcon,
 } from '@mui/icons-material';
 import apiClient from '../../services/apiClient';
-import { SalesOrderWithLines, Customer } from '../../types/sales';
+import { SalesOrderWithLines } from '../../types/sales';
+import { Company } from '../../types/company';
 import { SKU } from '../../types/sku';
 import toast from 'react-hot-toast';
 
@@ -94,7 +95,7 @@ const InvoicePage: React.FC = () => {
     );
   }
 
-  const customer = (order as any).customers as Customer | undefined;
+  const company = (order as any).companies as Company | undefined;
 
   return (
     <Box>
@@ -157,7 +158,7 @@ const InvoicePage: React.FC = () => {
 
         <Divider sx={{ mb: 3 }} />
 
-        {/* Order and Customer Info */}
+        {/* Order and Company Info */}
         <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 4 }}>
           <Box>
             <Typography variant="subtitle2" color="text.secondary" gutterBottom>
@@ -182,20 +183,17 @@ const InvoicePage: React.FC = () => {
               Bill To
             </Typography>
             <Typography variant="body1" fontWeight="bold">
-              {customer?.name || 'Unknown Customer'}
+              {company?.name || 'Unknown Company'}
             </Typography>
-            {customer?.company_name && (
-              <Typography variant="body2">{customer.company_name}</Typography>
+            {company?.phone && (
+              <Typography variant="body2">Phone: {company.phone}</Typography>
             )}
-            {customer?.phone && (
-              <Typography variant="body2">Phone: {customer.phone}</Typography>
+            {company?.email && (
+              <Typography variant="body2">Email: {company.email}</Typography>
             )}
-            {customer?.email && (
-              <Typography variant="body2">Email: {customer.email}</Typography>
-            )}
-            {customer?.address && (
+            {company?.address && (
               <Typography variant="body2" sx={{ mt: 1 }}>
-                {customer.address}
+                {company.address}
               </Typography>
             )}
           </Box>

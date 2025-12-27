@@ -1,5 +1,15 @@
 --schema.sql for 254 Thrift Avenue
 --All tables follow global conventions: uuid PKs, timestamptz, numeric(14,2)
+--
+--⚠️ WARNING: This file is OUTDATED and kept for reference only.
+--The actual schema has been updated with the following changes:
+--1. Customers consolidated into companies table
+--2. Suppliers are companies with company_type = 'supplier'
+--3. Profiles table uses first_name, middle_initial, last_name (migrated from full_name)
+--4. User role is an enum type (not text)
+--5. Additional tables: deals, deal_lines, shipments, shipment_lines, bills, contacts
+--
+--For the current schema, see: database/schema.sql
 
 --Enable pgcrypto for uuid generation
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";

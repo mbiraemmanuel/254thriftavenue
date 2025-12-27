@@ -24,6 +24,7 @@ import {
   Add as AddIcon,
   Edit as EditIcon,
   TrendingUp as TrendingUpIcon,
+  CloudDownload as CloudDownloadIcon,
 } from '@mui/icons-material';
 import apiClient from '../../services/apiClient';
 import { useAuth } from '../../contexts/AuthContext';
@@ -34,6 +35,7 @@ const FXRatesPage: React.FC = () => {
   const { profile } = useAuth();
   const [rates, setRates] = useState<DailyFXRate[]>([]);
   const [loading, setLoading] = useState(true);
+  const [fetching, setFetching] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingRate, setEditingRate] = useState<DailyFXRate | null>(null);
   const [formData, setFormData] = useState<CreateFXRateRequest>({
@@ -115,6 +117,23 @@ const FXRatesPage: React.FC = () => {
     }
   };
 
+  const handleFetchFromAPI = async () => {
+    try {
+      setFetching(true);
+      const response = await apiClient.post('/api/fx-rates/fetch-from-api');
+
+      if (response.data.success) {
+        toast.success(response.data.message || 'FX rates fetched from API successfully');
+        loadRates();
+      }
+    } catch (error: any) {
+      console.error('Error fetching FX rates from API:', error);
+      toast.error(error.response?.data?.error?.message || 'Failed to fetch FX rates from API');
+    } finally {
+      setFetching(false);
+    }
+  };
+
   const formatNumber = (value: number | null) => {
     if (value === null || value === undefined) return '—';
     return value.toLocaleString('en-US', {
@@ -150,13 +169,23 @@ const FXRatesPage: React.FC = () => {
             FX Rates Management
           </Typography>
         </Box>
-        <Button
-          variant="contained"
-          startIcon={<AddIcon />}
-          onClick={() => handleOpenDialog()}
-        >
-          Add FX Rate
-        </Button>
+        <Box display="flex" gap={2}>
+          <Button
+            variant="outlined"
+            startIcon={fetching ? <CircularProgress size={16} /> : <CloudDownloadIcon />}
+            onClick={handleFetchFromAPI}
+            disabled={fetching}
+          >
+            {fetching ? 'Fetching...' : "Fetch Today's FX Rates"}
+          </Button>
+          <Button
+            variant="contained"
+            startIcon={<AddIcon />}
+            onClick={() => handleOpenDialog()}
+          >
+            Add FX Rate
+          </Button>
+        </Box>
       </Box>
 
       <Paper>

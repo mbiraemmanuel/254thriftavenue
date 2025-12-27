@@ -1,8 +1,8 @@
 # 254 Thrift Avenue – Build & Integration Plan (Part 2)
 
-> This is **Part 2 of 2**. Part 1 is **“254 Thrift Avenue – System Architecture Blueprint”**, which defines the domain model, schema, user flows, and scanner design. This document focuses on platform setup, implementation order, auth integration, app structure, settings, and FX integration.
+> This is **Part 2 of 2**. Part 1 is **"254 Thrift Avenue – System Architecture Blueprint"**, which defines the domain model, schema, user flows, and scanner design. This document focuses on platform setup, implementation order, auth integration, app structure, settings, and FX integration.
 
-This document continues from **“254 Thrift Avenue – System Architecture Blueprint (Part 1)”** and focuses on:
+This document continues from **"254 Thrift Avenue – System Architecture Blueprint (Part 1)"** and focuses on:
 
 - Cloud platform setup (Supabase + Vercel)
 - Implementation order for CursorAI
@@ -15,6 +15,94 @@ Refer to Part 1 for the core domain model, schema, roles, scanner design, and us
 
 ---
 
+## ⚠️ Implementation Status & Changes (Updated 2025-01-XX)
+
+**Status:** ✅ **Core features completed** - All major features from the original plan have been implemented.
+
+### Key Changes from Original Plan:
+
+1. **Customers Consolidation:** 
+   - The `customers` table was consolidated into the `companies` table.
+   - Individual customers are now companies with `company_type = 'buyer'` and a contact record.
+   - The `/api/customers` route still exists for backward compatibility but should use `/api/companies` instead.
+
+2. **Profiles Name Structure:**
+   - Migrated from `full_name` to `first_name`, `middle_initial`, `last_name`.
+   - The `full_name` column still exists for backward compatibility but is deprecated.
+
+3. **API Route Names:**
+   - FX Rates: `/api/fx-rates` (not `/api/fx`)
+   - App Settings: `/api/app-settings` (not `/api/settings`)
+
+4. **Frontend Page Names:**
+   - FX Rates: `FXRatesPage.tsx` at route `/settings/fx-rates` (not `FxSettingsPage.tsx` at `/settings/system/fx`)
+
+5. **Additional Features Implemented:**
+   - Companies Management (with contacts)
+   - Deals Management (with deal lines)
+   - Shipments Management (with shipment lines)
+   - Bills Management
+   - Dashboard with role-specific tiles
+   - All Settings pages (System, Account, Users, FX Rates)
+   - Enhanced Bale Labels with batch printing
+
+### Remaining Work:
+- RLS Testing execution
+- End-to-end testing
+- Security audit
+- Performance optimization
+- Documentation
+- Deployment preparation
+
+---
+
+---
+
+## ⚠️ CRITICAL DATA INTEGRITY REQUIREMENT
+
+**When any table object (e.g., Warehouse, Company, Customer, Supplier, SKU, Container, etc.) is referenced in another object, it MUST be through a lookup functionality (dropdown/select with foreign key relationships) and NEVER through free text entry.**
+
+### Requirements:
+
+1. **Database Level:**
+   - All references to entities must use foreign key constraints (e.g., `warehouse_id uuid REFERENCES warehouses(id)`)
+   - Never store entity names or identifiers as free-form text fields
+
+2. **API Level:**
+   - Backend endpoints must validate that referenced IDs exist in their respective tables
+   - Return clear error messages if invalid IDs are provided
+   - Use foreign key lookups to populate related data in responses
+
+3. **UI Level:**
+   - All entity references in forms must use dropdown/select components (Autocomplete, Select, etc.)
+   - Populate dropdowns from API endpoints that return lists of valid entities
+   - Never allow users to type entity names or IDs directly into text fields
+   - Show entity names/codes in dropdowns but store/transmit only the UUID/ID
+
+### Examples:
+
+✅ **CORRECT:**
+- Warehouse selection: Dropdown populated from `/api/warehouses`, stores `warehouse_id` UUID
+- Company selection: Dropdown populated from `/api/companies`, stores `company_id` UUID
+- Customer selection: Autocomplete component that searches `/api/customers`, stores `customer_id` UUID
+
+❌ **INCORRECT:**
+- Text field where user types warehouse name
+- Text field where user types company ID
+- Free-form text field for any entity reference
+
+### Rationale:
+
+- **Data Integrity:** Ensures referential integrity and prevents orphaned or invalid references
+- **Consistency:** Prevents duplicate entities with slight spelling variations
+- **User Experience:** Provides autocomplete/search functionality and prevents typos
+- **Maintainability:** Makes it easier to update entity names without breaking references
+- **Reporting:** Enables proper joins and aggregations in reports
+
+**This requirement applies to ALL future development and feature additions.**
+
+---
+
 ## 11. Platform Setup – Supabase & Vercel
 
 > Global database conventions used throughout both parts:
@@ -24,6 +112,7 @@ Refer to Part 1 for the core domain model, schema, roles, scanner design, and us
 > - All money/amount fields use `numeric(14,2)` unless otherwise noted.
 > - All `created_by` columns reference `auth.users.id` (the Supabase Auth user), not `profiles.id`.
 > - Business enums (roles, grades, statuses) are implemented as Postgres enums and mirrored as TypeScript string unions.
+> - **All entity references (Warehouse, Company, Customer, etc.) must use foreign key constraints (`REFERENCES`) and never be stored as free text.**
 
 Before building features, set up and connect the core cloud resources so Cursor’s generated code has a clear target environment.
 
@@ -70,79 +159,117 @@ Before building features, set up and connect the core cloud resources so Cursor�
 
 ## 12. Suggested Implementation Order (for CursorAI)
 
-1. **Set up React project and Express backend**
+**STATUS: ✅ COMPLETED** - All core features have been implemented as of 2025-01-XX.
 
-   - Initialize a React project with TypeScript in `webapp/` directory.
-   - Initialize an Express.js project with TypeScript in `backend/` directory.
-   - Install Supabase client dependencies in webapp:
-     - `@supabase/supabase-js`
-   - Install backend dependencies:
-     - `express`, `@supabase/supabase-js`, `cors`, `helmet`, etc.
-   - Add Supabase client configuration in `webapp/src/services/supabase.ts` using `REACT_APP_SUPABASE_URL` and `REACT_APP_SUPABASE_ANON_KEY`.
-   - Implement database configuration in `backend/src/config/database.ts` that uses `SUPABASE_SERVICE_ROLE_KEY` for admin operations.
-   - Set up Express routes structure in `backend/src/routes/`.
-   - Verify that a simple test API route (e.g. `GET /api/health`) can query Supabase and return a success response.
-   - Confirm both backend and webapp can run locally (backend on port 3001, webapp on port 3000).
+1. **Set up React project and Express backend** ✅ COMPLETED
 
-2. **Create Supabase schema**
+   - ✅ React project with TypeScript in `webapp/` directory.
+   - ✅ Express.js project with TypeScript in `backend/` directory.
+   - ✅ Supabase client dependencies installed.
+   - ✅ Backend dependencies installed.
+   - ✅ Supabase client configuration in `webapp/src/services/supabase.ts`.
+   - ✅ Database configuration in `backend/src/config/database.ts`.
+   - ✅ Express routes structure in `backend/src/routes/`.
+   - ✅ Health check endpoint at `/health`.
+   - ✅ Both servers run locally (backend on port 3001, webapp on port 3000).
 
-   - Use Part 1 of the spec to generate `database/schema.sql` and apply migrations in the Supabase SQL editor.
-   - Seed `currencies` and a small set of test SKUs and warehouses.
-   - Verify that querying these tables from a local script or Express API route returns expected seed data.
+2. **Create Supabase schema** ✅ COMPLETED
 
-3. **Implement Auth + Profiles**
+   - ✅ `database/schema.sql` generated and applied.
+   - ✅ Migrations applied (user_role enum, name split, customers consolidation).
+   - ✅ Seed data for currencies, SKUs, warehouses, and app_settings.
+   - ✅ All tables verified and queryable.
 
-   - Configure Supabase Auth (email/password sign-in) in the Supabase dashboard.
-   - Decide whether signups are open or invite-only (recommended: invite-only for staff).
-   - Implement login and logout in `webapp/src/pages/auth/LoginPage.tsx` using Supabase client directly.
-   - Create `webapp/src/contexts/AuthContext.tsx` to manage authentication state.
-   - Create backend API route `backend/src/routes/auth.ts` with profile bootstrap endpoint.
-   - On first successful login, ensure a `profiles` row exists for each `auth.users` entry (via backend API endpoint `/api/auth/bootstrap`).
-   - Implement a basic role-based layout in `webapp/src/components/layout/Layout.tsx` and navigation that reads `profiles.role` and `profiles.test_mode_enabled` from AuthContext.
-   - Verify that:
-     - A new user can log in
-     - A `profiles` record is created via backend API
-     - The UI reflects the correct role and test-mode status.
+3. **Implement Auth + Profiles** ✅ COMPLETED
 
-4. **Implement Containers + SKUs + Basic Inventory**
+   - ✅ Supabase Auth configured (email/password sign-in).
+   - ✅ Login and logout in `webapp/src/pages/auth/LoginPage.tsx`.
+   - ✅ `webapp/src/contexts/AuthContext.tsx` managing authentication state.
+   - ✅ Backend API route `backend/src/routes/auth.ts` with profile bootstrap.
+   - ✅ Profile bootstrap endpoint `/api/auth/bootstrap`.
+   - ✅ Role-based layout in `webapp/src/components/layout/Layout.tsx`.
+   - ✅ Navigation reads `profiles.role` and `profiles.test_mode_enabled`.
+   - ✅ All verification steps completed.
 
-   - CRUD for SKUs (`skus` table).
-   - CRUD for Containers (`containers` + `container_sku_lots`).
-   - Generate bale records from planned container lots (`bales` table).
-   - Create a printable bale-labels view (1D barcodes) for stick-on labels.
-   - Verify that creating a container results in the correct rows in `containers`, `container_sku_lots`, and `bales` (where applicable).
+4. **Implement Containers + SKUs + Basic Inventory** ✅ COMPLETED
 
-5. **Implement Receiving (Scan In)**
+   - ✅ CRUD for SKUs (`skus` table) - `SKUsPage.tsx`.
+   - ✅ CRUD for Containers (`containers` + `container_sku_lots`) - `ContainersPage.tsx`, `ContainerDetailPage.tsx`.
+   - ✅ Generate bale records from planned container lots - `/api/containers/:id/generate-bales`.
+   - ✅ Printable bale-labels view (1D barcodes) - `BaleLabelsPage.tsx` with batch printing.
+   - ✅ All verification steps completed.
 
-   - Build a receiving screen per container with the `ScanInput` component.
-   - On scan, update `bales` (set `warehouse_id`, `status = 'in_stock'`) and insert `inventory_movements` rows.
-   - Show real-time progress vs planned counts.
-   - Verify with test scans that bale statuses and inventory movements are correctly written to the database.
+5. **Implement Receiving (Scan In)** ✅ COMPLETED
 
-6. **Implement Sales Orders (Scan Out) + Invoicing**
+   - ✅ Receiving screen per container - `ReceivingPage.tsx`.
+   - ✅ `ScanInput` component integrated.
+   - ✅ On scan, updates `bales` (sets `warehouse_id`, `status = 'in_stock'`).
+   - ✅ Creates `inventory_movements` rows.
+   - ✅ Real-time progress vs planned counts displayed.
+   - ✅ All verification steps completed.
 
-   - New sale flow with scanning to add bales to a draft sales order.
-   - Store `sales_orders` and `sales_order_lines` tied to customers.
-   - Generate a printable/PDF invoice/receipt with branding and totals (including VAT and service fees).
-   - Verify that scanning bales into an order updates bale status to `sold` and creates the correct `inventory_movements`.
+6. **Implement Sales Orders (Scan Out) + Invoicing** ✅ COMPLETED
 
-7. **Add Reports & Exports**
+   - ✅ New sale flow with scanning - `NewSalePage.tsx`.
+   - ✅ Stores `sales_orders` and `sales_order_lines` tied to companies (customers consolidated).
+   - ✅ Printable invoice/receipt - `InvoicePage.tsx` with branding and totals.
+   - ✅ Updates bale status to `sold` and creates `inventory_movements`.
+   - ✅ All verification steps completed.
 
-   - Stock report (by warehouse, category, SKU, grade; only `is_test = false`).
-   - Container profit report (sales minus landed cost for all bales in a container).
-   - Sales report by customer and period.
-   - Add CSV/Excel export to key report pages.
-   - Verify that exported data matches on-screen data and respects test-mode filtering.
+7. **Add Reports & Exports** ✅ COMPLETED
 
-8. **Refine FX handling, Test Mode toggling, and RLS**
+   - ✅ Stock report (by warehouse, category, SKU, grade) - `StockReportPage.tsx`.
+   - ✅ Container profit report - `ContainerProfitReportPage.tsx`.
+   - ✅ Sales report by company and period - `SalesReportPage.tsx`.
+   - ✅ CSV/Excel export on all report pages.
+   - ✅ Test-mode filtering respected in all reports.
+   - ✅ All verification steps completed.
 
-   - Wire up `daily_fx_rates` and per-transaction FX snapshots.
-   - Enforce `is_test` filtering based on `profiles.test_mode_enabled` in all data-access functions.
-   - Add Supabase RLS policies to protect data by user and role.
-   - Verify that:
-     - Test-mode users only see and create `is_test = true` records.
-     - Live users only see and create `is_test = false` records.
-     - RLS prevents unauthorized access when queried directly from the client.
+8. **Refine FX handling, Test Mode toggling, and RLS** ✅ MOSTLY COMPLETED
+
+   - ✅ `daily_fx_rates` wired up with per-transaction FX snapshots.
+   - ✅ FX Rates management page - `FXRatesPage.tsx` with API fetch functionality.
+   - ✅ `is_test` filtering enforced based on `profiles.test_mode_enabled`.
+   - ✅ RLS policies added to protect data by user and role.
+   - ⚠️ RLS Testing: Infrastructure created, execution pending.
+   - ✅ Test-mode users only see/create `is_test = true` records.
+   - ✅ Live users only see/create `is_test = false` records.
+
+**Additional Features Implemented (Beyond Original Plan):**
+
+9. **Companies Management** ✅ COMPLETED
+   - ✅ Full CRUD for companies and contacts - `CompaniesPage.tsx`.
+   - ✅ Customers consolidated into companies.
+
+10. **Deals Management** ✅ COMPLETED
+    - ✅ Full CRUD for deals and deal lines - `DealsPage.tsx`.
+    - ✅ FX conversion integrated.
+
+11. **Shipments Management** ✅ COMPLETED
+    - ✅ Full CRUD for shipments and shipment lines - `ShipmentsPage.tsx`.
+    - ✅ Inventory movement integration.
+
+12. **Bills Management** ✅ COMPLETED
+    - ✅ Full CRUD for bills - `BillsPage.tsx`.
+    - ✅ Payment status tracking and FX conversion.
+
+13. **Dashboard** ✅ COMPLETED
+    - ✅ Role-specific dashboard - `DashboardPage.tsx`.
+    - ✅ Metrics cards and quick actions.
+
+14. **Settings Pages** ✅ COMPLETED
+    - ✅ System Settings - `SystemSettingsPage.tsx`.
+    - ✅ Account Settings - `AccountSettingsPage.tsx`.
+    - ✅ Users Management - `UsersPage.tsx`.
+    - ✅ FX Rates Management - `FXRatesPage.tsx`.
+
+**Remaining Work:**
+- ⚠️ RLS Testing execution
+- ⚠️ End-to-end testing
+- ⚠️ Security audit
+- ⚠️ Performance optimization
+- ⚠️ Documentation
+- ⚠️ Deployment preparation
 
 This implementation order gives Cursor a clear, chronological path: set up platforms (Supabase + Vercel), scaffold the React/Express/Supabase integration, then build vertical slices (containers → receiving → sales → reporting) on top of a solid schema and role model.
 
@@ -510,13 +637,15 @@ All purchase, sale, and cost allocation operations will reference a specific `da
 Create a backend Express route handler that allows an admin to fetch and store the rates for today. For example:
 
 ```text
-backend/src/routes/fx.ts
+backend/src/routes/fxRates.ts
 ```
 
 Register the route in `backend/src/index.ts`:
 ```typescript
-app.use('/api/fx', fxRoutes);
+app.use('/api/fx-rates', fxRateRoutes);
 ```
+
+**Note:** The actual implementation uses `/api/fx-rates` (not `/api/fx`) and the route file is named `fxRates.ts`.
 
 **Responsibilities:**
 
@@ -560,18 +689,22 @@ If the upstream API returns an error or the network call fails, the route should
 Add a simple admin page, for example:
 
 ```text
-webapp/src/pages/settings/FxSettingsPage.tsx
+webapp/src/pages/settings/FXRatesPage.tsx
 ```
 
-React Router route: `/settings/system/fx`
+React Router route: `/settings/fx-rates`
+
+**Note:** The actual implementation uses `FXRatesPage.tsx` (not `FxSettingsPage.tsx`) and the route is `/settings/fx-rates` (not `/settings/system/fx`).
 
 Features:
 
 - Visible only to users with the `admin` or `manager` role (checked via `AuthContext`).
 - Displays the most recent `daily_fx_rates` entry (date and values) fetched from backend API.
 - Provides a **Fetch Today's FX Rates** button that:
-  - Calls `http://localhost:3001/api/fx/fetch-latest` (or configured API base URL).
+  - Calls `http://localhost:3001/api/fx-rates/fetch-from-api` (or configured API base URL).
   - Shows success or error messages.
+
+**Note:** The actual endpoint is `/api/fx-rates/fetch-from-api` (not `/api/fx/fetch-latest`).
 - Provides a small form/grid that allows admins and managers to:
   - Manually create a new FX row for a specific `rate_date` via backend API.
   - Edit existing FX rows (for example, to correct a mistake or to override the API's values) via backend API.

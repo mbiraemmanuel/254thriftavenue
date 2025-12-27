@@ -72,3 +72,31 @@ export function downloadExcel(data: any[], filename: string, headers?: string[])
   URL.revokeObjectURL(url);
 }
 
+/**
+ * Export data to CSV using headers and rows arrays
+ */
+export function exportToCSV(headers: string[], rows: any[][], filename: string): void {
+  const data = rows.map(row => {
+    const obj: any = {};
+    headers.forEach((header, index) => {
+      obj[header] = row[index] || '';
+    });
+    return obj;
+  });
+  downloadCSV(data, filename, headers);
+}
+
+/**
+ * Export data to Excel using headers and rows arrays
+ */
+export function exportToExcel(headers: string[], rows: any[][], filename: string): void {
+  const data = rows.map(row => {
+    const obj: any = {};
+    headers.forEach((header, index) => {
+      obj[header] = row[index] || '';
+    });
+    return obj;
+  });
+  downloadExcel(data, filename, headers);
+}
+

@@ -34,7 +34,8 @@ import {
 } from '@mui/icons-material';
 import apiClient from '../../services/apiClient';
 import ScanInput from '../../components/ScanInput';
-import { Customer, SalesOrderLine, PAYMENT_METHODS } from '../../types/sales';
+import { SalesOrderLine, PAYMENT_METHODS } from '../../types/sales';
+import { Company } from '../../types/company';
 import { useAuth } from '../../contexts/AuthContext';
 import { SKU } from '../../types/sku';
 import toast from 'react-hot-toast';
@@ -42,31 +43,31 @@ import toast from 'react-hot-toast';
 const NewSalePage: React.FC = () => {
   const navigate = useNavigate();
   const { profile } = useAuth();
-  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [companies, setCompanies] = useState<Company[]>([]);
   const [skus, setSkus] = useState<SKU[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [scanning, setScanning] = useState(false);
   
   const [orderId, setOrderId] = useState<string | null>(null);
-  const [customerId, setCustomerId] = useState<string>('');
+  const [companyId, setCompanyId] = useState<string>('');
   const [warehouseId, setWarehouseId] = useState<string>(profile?.default_warehouse_id || '');
   const [paymentMethod, setPaymentMethod] = useState<string>('cash');
   const [serviceFee, setServiceFee] = useState<string>('0');
   const [vatPercent, setVatPercent] = useState<string>('0');
   const [lines, setLines] = useState<SalesOrderLine[]>([]);
   
-  const [openCustomerDialog, setOpenCustomerDialog] = useState(false);
-  const [newCustomer, setNewCustomer] = useState({
+  const [openCompanyDialog, setOpenCompanyDialog] = useState(false);
+  const [newCompany, setNewCompany] = useState({
     name: '',
-    company_name: '',
     phone: '',
     email: '',
     address: '',
+    contact_name: '', // For individual customers
   });
 
   useEffect(() => {
-    loadCustomers();
+    loadCompanies();
     loadSKUs();
   }, []);
 
@@ -77,13 +78,14 @@ const NewSalePage: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderId]);
 
-  const loadCustomers = async () => {
+  const loadCompanies = async () => {
     try {
-      const response = await apiClient.get('/api/customers');
-      setCustomers(response.data.data || []);
+      // Load companies that are buyers (for sales)
+      const response = await apiClient.get('/api/companies?is_buyer=true&is_active=true');
+      setCompanies(response.data.data || []);
     } catch (error: any) {
-      console.error('Error loading customers:', error);
-      toast.error('Failed to load customers');
+      console.error('Error loading companies:', error);
+      toast.error('Failed to load companies');
     } finally {
       setLoading(false);
     }
@@ -103,7 +105,7 @@ const NewSalePage: React.FC = () => {
     try {
       const response = await apiClient.get(`/api/sales/orders/${orderId}`);
       const order = response.data.data;
-      setCustomerId(order.customer_id);
+      setCompanyId(order.company_id);
       setWarehouseId(order.warehouse_id);
       setPaymentMethod(order.payment_method || 'cash');
       setServiceFee(order.service_fee_amount?.toString() || '0');
@@ -116,14 +118,14 @@ const NewSalePage: React.FC = () => {
   };
 
   const handleCreateOrder = async () => {
-    if (!customerId || !warehouseId) {
-      toast.error('Please select customer and warehouse');
+    if (!companyId || !warehouseId) {
+      toast.error('Please select company and warehouse');
       return;
     }
 
     try {
       const response = await apiClient.post('/api/sales/orders', {
-        customer_id: customerId,
+        company_id: companyId,
         warehouse_id: warehouseId,
         currency_code: 'KES',
         payment_method: paymentMethod,
@@ -186,22 +188,47 @@ const NewSalePage: React.FC = () => {
     }
   };
 
-  const handleCreateCustomer = async () => {
-    if (!newCustomer.name) {
-      toast.error('Customer name is required');
+  const handleCreateCompany = async () => {
+    if (!newCompany.name) {
+      toast.error('Company name is required');
       return;
     }
 
     try {
-      const response = await apiClient.post('/api/customers', newCustomer);
-      setCustomers([...customers, response.data.data]);
-      setCustomerId(response.data.data.id);
-      setOpenCustomerDialog(false);
-      setNewCustomer({ name: '', company_name: '', phone: '', email: '', address: '' });
-      toast.success('Customer created');
+      // Create company with is_buyer = true
+      const companyData: any = {
+        name: newCompany.name,
+        is_buyer: true,
+        phone: newCompany.phone || null,
+        email: newCompany.email || null,
+        address: newCompany.address || null,
+      };
+
+      const response = await apiClient.post('/api/companies', companyData);
+      const createdCompany = response.data.data;
+      
+      // If contact_name is provided, create a contact for individual customers
+      if (newCompany.contact_name) {
+        try {
+          await apiClient.post(`/api/companies/${createdCompany.id}/contacts`, {
+            full_name: newCompany.contact_name,
+            phone: newCompany.phone || null,
+            email: newCompany.email || null,
+            is_primary: true,
+          });
+        } catch (contactError) {
+          console.warn('Failed to create contact, but company was created:', contactError);
+        }
+      }
+
+      setCompanies([...companies, createdCompany]);
+      setCompanyId(createdCompany.id);
+      setOpenCompanyDialog(false);
+      setNewCompany({ name: '', phone: '', email: '', address: '', contact_name: '' });
+      toast.success('Company created');
     } catch (error: any) {
-      console.error('Error creating customer:', error);
-      toast.error(error.response?.data?.error?.message || 'Failed to create customer');
+      console.error('Error creating company:', error);
+      toast.error(error.response?.data?.error?.message || 'Failed to create company');
     }
   };
 
@@ -267,18 +294,18 @@ const NewSalePage: React.FC = () => {
             <Grid container spacing={2}>
               <Grid item xs={12} md={6}>
                 <FormControl fullWidth>
-                  <InputLabel>Customer</InputLabel>
+                  <InputLabel>Company</InputLabel>
                   <Select
-                    value={customerId}
-                    onChange={(e) => setCustomerId(e.target.value)}
-                    label="Customer"
+                    value={companyId}
+                    onChange={(e) => setCompanyId(e.target.value)}
+                    label="Company"
                   >
                     <MenuItem value="">
-                      <em>Select customer</em>
+                      <em>Select company</em>
                     </MenuItem>
-                    {customers.map((customer) => (
-                      <MenuItem key={customer.id} value={customer.id}>
-                        {customer.name} {customer.company_name ? `(${customer.company_name})` : ''}
+                    {companies.map((company) => (
+                      <MenuItem key={company.id} value={company.id}>
+                        {company.name}
                       </MenuItem>
                     ))}
                   </Select>
@@ -287,10 +314,10 @@ const NewSalePage: React.FC = () => {
               <Grid item xs={12} md={6}>
                 <Button
                   variant="outlined"
-                  onClick={() => setOpenCustomerDialog(true)}
+                  onClick={() => setOpenCompanyDialog(true)}
                   fullWidth
                 >
-                  Create New Customer
+                  Create New Company
                 </Button>
               </Grid>
               <Grid item xs={12} md={6}>
@@ -306,7 +333,7 @@ const NewSalePage: React.FC = () => {
                 <Button
                   variant="contained"
                   onClick={handleCreateOrder}
-                  disabled={!customerId || !warehouseId}
+                  disabled={!companyId || !warehouseId}
                 >
                   Create Order
                 </Button>
@@ -482,50 +509,51 @@ const NewSalePage: React.FC = () => {
         </Grid>
       )}
 
-      {/* Create Customer Dialog */}
-      <Dialog open={openCustomerDialog} onClose={() => setOpenCustomerDialog(false)} maxWidth="sm" fullWidth>
-        <DialogTitle>Create New Customer</DialogTitle>
+      {/* Create Company Dialog */}
+      <Dialog open={openCompanyDialog} onClose={() => setOpenCompanyDialog(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>Create New Company</DialogTitle>
         <DialogContent>
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 2 }}>
             <TextField
-              label="Name *"
-              value={newCustomer.name}
-              onChange={(e) => setNewCustomer({ ...newCustomer, name: e.target.value })}
+              label="Company Name *"
+              value={newCompany.name}
+              onChange={(e) => setNewCompany({ ...newCompany, name: e.target.value })}
               fullWidth
               required
             />
             <TextField
-              label="Company Name"
-              value={newCustomer.company_name}
-              onChange={(e) => setNewCustomer({ ...newCustomer, company_name: e.target.value })}
+              label="Contact Name (for individual customers)"
+              value={newCompany.contact_name}
+              onChange={(e) => setNewCompany({ ...newCompany, contact_name: e.target.value })}
               fullWidth
+              helperText="If this is an individual customer, enter their name here"
             />
             <TextField
               label="Phone"
-              value={newCustomer.phone}
-              onChange={(e) => setNewCustomer({ ...newCustomer, phone: e.target.value })}
+              value={newCompany.phone}
+              onChange={(e) => setNewCompany({ ...newCompany, phone: e.target.value })}
               fullWidth
             />
             <TextField
               label="Email"
               type="email"
-              value={newCustomer.email}
-              onChange={(e) => setNewCustomer({ ...newCustomer, email: e.target.value })}
+              value={newCompany.email}
+              onChange={(e) => setNewCompany({ ...newCompany, email: e.target.value })}
               fullWidth
             />
             <TextField
               label="Address"
               multiline
               rows={3}
-              value={newCustomer.address}
-              onChange={(e) => setNewCustomer({ ...newCustomer, address: e.target.value })}
+              value={newCompany.address}
+              onChange={(e) => setNewCompany({ ...newCompany, address: e.target.value })}
               fullWidth
             />
           </Box>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setOpenCustomerDialog(false)}>Cancel</Button>
-          <Button onClick={handleCreateCustomer} variant="contained">
+          <Button onClick={() => setOpenCompanyDialog(false)}>Cancel</Button>
+          <Button onClick={handleCreateCompany} variant="contained">
             Create
           </Button>
         </DialogActions>

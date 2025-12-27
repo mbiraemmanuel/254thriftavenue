@@ -56,6 +56,12 @@ import fxRateRoutes from './routes/fxRates';
 import baleRoutes from './routes/bales';
 import appSettingsRoutes from './routes/appSettings';
 import warehouseRoutes from './routes/warehouses';
+import dashboardRoutes from './routes/dashboard';
+import inventoryRoutes from './routes/inventory';
+import companyRoutes from './routes/companies';
+import dealRoutes from './routes/deals';
+import shipmentRoutes from './routes/shipments';
+import billRoutes from './routes/bills';
 import { startFXRateJob } from './jobs/fxRateJob';
 
 const app = express();
@@ -192,11 +198,12 @@ app.use('/api/fx-rates', fxRateRoutes);
 app.use('/api/bales', baleRoutes);
 app.use('/api/app-settings', appSettingsRoutes);
 app.use('/api/warehouses', warehouseRoutes);
-// app.use('/api/companies', companyRoutes);
-// app.use('/api/deals', dealRoutes);
-// app.use('/api/shipments', shipmentRoutes);
-// app.use('/api/inventory', inventoryRoutes);
-// app.use('/api/bills', billRoutes);
+app.use('/api/dashboard', dashboardRoutes);
+app.use('/api/inventory', inventoryRoutes);
+app.use('/api/companies', companyRoutes);
+app.use('/api/deals', dealRoutes);
+app.use('/api/shipments', shipmentRoutes);
+app.use('/api/bills', billRoutes);
 
 // Friendly root route
 app.get('/', (req, res) => {

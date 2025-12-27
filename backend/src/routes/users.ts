@@ -44,94 +44,131 @@ router.get('/', authenticateUser, async (req: Request, res: Response) => {
     const supabase = getSupabaseClient();
 
     // Get all profiles
-    const { data: profiles, error } = await supabase
+    // Try ordering by last_name/first_name first, fallback to full_name if columns don't exist
+    let profiles: any[] = [];
+    let error: any = null;
+    
+    // First try with new columns (first_name, last_name)
+    const { data: profilesNew, error: errorNew } = await supabase
       .from('profiles')
       .select('*')
-      .order('full_name', { ascending: true });
+      .order('last_name', { ascending: true, nullsFirst: false })
+      .order('first_name', { ascending: true, nullsFirst: false });
+    
+    if (errorNew) {
+      // If that fails, try with full_name (backward compatibility)
+      console.warn('Ordering by first_name/last_name failed, trying full_name:', errorNew);
+      const { data: profilesOld, error: errorOld } = await supabase
+        .from('profiles')
+        .select('*')
+        .order('full_name', { ascending: true, nullsFirst: false });
+      
+      if (errorOld) {
+        // If that also fails, just get profiles without ordering
+        console.warn('Ordering by full_name also failed, getting profiles without order:', errorOld);
+        const { data: profilesNoOrder, error: errorNoOrder } = await supabase
+          .from('profiles')
+          .select('*');
+        
+        if (errorNoOrder) {
+          error = errorNoOrder;
+        } else {
+          profiles = profilesNoOrder || [];
+        }
+      } else {
+        profiles = profilesOld || [];
+      }
+    } else {
+      profiles = profilesNew || [];
+    }
 
     if (error) throw error;
 
+    // Try to fetch emails from auth.users for each profile using admin API
+    // If this fails entirely, just return profiles without emails
+    let finalProfiles = (profiles || []).map((profile: any) => ({
+      ...profile,
+      email: null, // Default to null, will try to fetch below
+    }));
+    
+    // Try to fetch emails, but don't fail if it doesn't work
+    try {
+      // Check if admin API is available
+      if (supabase.auth.admin && typeof supabase.auth.admin.getUserById === 'function') {
+        const profilesWithEmail = await Promise.allSettled(
+          profiles.map(async (profile: any) => {
+            try {
+              // Use admin API to get user email
+              const { data: authUser, error: userError } = await supabase.auth.admin.getUserById(profile.id);
+              if (userError) {
+                console.error(`Error fetching email for user ${profile.id}:`, userError);
+                return {
+                  ...profile,
+                  email: null,
+                };
+              }
+              return {
+                ...profile,
+                email: authUser?.user?.email || null,
+              };
+            } catch (err: any) {
+              console.error(`Error fetching email for user ${profile.id}:`, err);
+              // Return profile with null email if fetch fails
+              return {
+                ...profile,
+                email: null,
+              };
+            }
+          })
+        );
+
+        // Extract successful results
+        finalProfiles = profilesWithEmail.map((result: any, index: number) => {
+          if (result.status === 'fulfilled') {
+            return result.value;
+          } else {
+            // If Promise.allSettled item failed, return the original profile with null email
+            console.error(`Profile processing failed for index ${index}:`, result.reason);
+            return {
+              ...profiles[index],
+              email: null,
+            };
+          }
+        });
+      } else {
+        console.warn('Supabase admin API not available, returning profiles without emails');
+      }
+    } catch (emailFetchError: any) {
+      // If email fetching fails completely, just return profiles without emails
+      console.error('Failed to fetch emails for users, returning profiles without emails:', emailFetchError);
+      // finalProfiles already has email: null, so we're good
+    }
+
     res.status(200).json({
       success: true,
-      data: profiles || [],
+      data: finalProfiles,
     });
   } catch (error: any) {
     console.error('Error fetching users:', error);
+    console.error('Error details:', {
+      message: error.message,
+      code: error.code,
+      details: error.details,
+      hint: error.hint,
+      stack: error.stack,
+    });
     res.status(500).json({
       success: false,
       error: {
         message: error.message || 'Failed to fetch users',
-      },
-    });
-  }
-});
-
-// Update user profile (admin only)
-router.patch('/:id', authenticateUser, async (req: Request, res: Response) => {
-  try {
-    // Only admins can update user profiles
-    if (req.user?.profile?.role !== 'admin') {
-      return res.status(403).json({
-        success: false,
-        error: {
-          message: 'Only admins can update user profiles',
-        },
-      });
-    }
-
-    const supabase = getSupabaseClient();
-    const userId = req.user!.id;
-    const { id } = req.params;
-    const updateData = req.body;
-
-    // Allowed fields for update
-    const allowedFields = [
-      'full_name',
-      'role',
-      'default_warehouse_id',
-      'preferred_supply_currency',
-      'preferred_sales_currency',
-      'preferred_reporting_currency',
-      'test_mode_enabled',
-    ];
-
-    // Filter to only allowed fields
-    const filteredData: any = {};
-    for (const field of allowedFields) {
-      if (updateData[field] !== undefined) {
-        filteredData[field] = updateData[field];
-      }
-    }
-
-    // Add update metadata
-    filteredData.updated_by = userId;
-    filteredData.updated_at = new Date().toISOString();
-
-    const { data, error } = await supabase
-      .from('profiles')
-      .update(filteredData)
-      .eq('id', id)
-      .select()
-      .single();
-
-    if (error) throw error;
-
-    res.status(200).json({
-      success: true,
-      data,
-    });
-  } catch (error: any) {
-    console.error('Error updating user profile:', error);
-    res.status(500).json({
-      success: false,
-      error: {
-        message: error.message || 'Failed to update user profile',
+        details: process.env.NODE_ENV === 'development' ? error.details : undefined,
       },
     });
   }
 });
 
 // Update current user's own profile (self-service)
+// IMPORTANT: This route must be defined BEFORE /:id to avoid "me" being treated as a UUID
 router.patch('/me', authenticateUser, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
@@ -140,7 +177,10 @@ router.patch('/me', authenticateUser, async (req: Request, res: Response) => {
 
     // Users can only update these fields on their own profile
     const allowedFields = [
-      'full_name',
+      'first_name',
+      'middle_initial',
+      'last_name',
+      'full_name', // Deprecated, kept for backward compatibility
       'default_warehouse_id',
       'preferred_supply_currency',
       'preferred_sales_currency',
@@ -210,6 +250,85 @@ router.patch('/me', authenticateUser, async (req: Request, res: Response) => {
   }
 });
 
+// Update user profile (admin only)
+// IMPORTANT: This route must be defined AFTER /me to avoid "me" being treated as a UUID
+router.patch('/:id', authenticateUser, async (req: Request, res: Response) => {
+  try {
+    // Only admins can update user profiles
+    if (req.user?.profile?.role !== 'admin') {
+      return res.status(403).json({
+        success: false,
+        error: {
+          message: 'Only admins can update user profiles',
+        },
+      });
+    }
+
+    const supabase = getSupabaseClient();
+    const userId = req.user!.id;
+    const { id } = req.params;
+    const updateData = req.body;
+
+    // Validate that id is a valid UUID (not "me")
+    if (id === 'me') {
+      return res.status(400).json({
+        success: false,
+        error: {
+          message: 'Use /api/users/me endpoint to update your own profile',
+        },
+      });
+    }
+
+    // Allowed fields for update
+    const allowedFields = [
+      'first_name',
+      'middle_initial',
+      'last_name',
+      'full_name', // Deprecated, kept for backward compatibility
+      'role',
+      'default_warehouse_id',
+      'preferred_supply_currency',
+      'preferred_sales_currency',
+      'preferred_reporting_currency',
+      'test_mode_enabled',
+    ];
+
+    // Filter to only allowed fields
+    const filteredData: any = {};
+    for (const field of allowedFields) {
+      if (updateData[field] !== undefined) {
+        filteredData[field] = updateData[field];
+      }
+    }
+
+    // Add update metadata
+    filteredData.updated_by = userId;
+    filteredData.updated_at = new Date().toISOString();
+
+    const { data, error } = await supabase
+      .from('profiles')
+      .update(filteredData)
+      .eq('id', id)
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error: any) {
+    console.error('Error updating user profile:', error);
+    res.status(500).json({
+      success: false,
+      error: {
+        message: error.message || 'Failed to update user profile',
+      },
+    });
+  }
+});
+
 // Toggle test mode for a user (admin only)
 router.patch('/:id/test-mode', authenticateUser, async (req: Request, res: Response) => {
   try {
@@ -227,6 +346,16 @@ router.patch('/:id/test-mode', authenticateUser, async (req: Request, res: Respo
     const userId = req.user!.id;
     const { id } = req.params;
     const { test_mode_enabled } = req.body;
+
+    // Validate that id is a valid UUID (not "me")
+    if (id === 'me') {
+      return res.status(400).json({
+        success: false,
+        error: {
+          message: 'Invalid user ID',
+        },
+      });
+    }
 
     if (typeof test_mode_enabled !== 'boolean') {
       return res.status(400).json({

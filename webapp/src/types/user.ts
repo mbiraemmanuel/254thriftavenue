@@ -6,7 +6,10 @@ export interface User extends Profile {
 }
 
 export interface UpdateUserRequest {
-  full_name?: string;
+  first_name?: string | null;
+  middle_initial?: string | null;
+  last_name?: string | null;
+  full_name?: string; // Deprecated, kept for backward compatibility
   role?: UserRole;
   default_warehouse_id?: string | null;
   preferred_supply_currency?: CurrencyCode;

@@ -1,0 +1,428 @@
+--seed.sql for 254 Thrift Avenue
+--Seeds currencies, base warehouse, sample SKUs, app settings, sample companies, and initial FX rates
+--This seed file matches the current schema (v2) with companies, contacts, and all required audit fields
+--
+--Usage: Run this after creating the schema. All created_by/updated_by fields are set to NULL for seed data.
+--In production, these would typically reference a system user or the first admin user.
+
+-- ============================================
+-- CURRENCIES
+-- ============================================
+INSERT INTO public.currencies (code, name, created_by, created_at, updated_by, updated_at) VALUES
+  ('USD', 'United States Dollar', NULL, now(), NULL, now()),
+  ('KES', 'Kenyan Shilling', NULL, now(), NULL, now()),
+  ('CNY', 'Chinese Yuan', NULL, now(), NULL, now())
+ON CONFLICT (code) DO NOTHING;
+
+-- ============================================
+-- WAREHOUSES
+-- ============================================
+--Base warehouse (Nairobi Main DC)
+--Note: Store the warehouse ID for use in app_settings if needed
+INSERT INTO public.warehouses (id, name, code, location, is_active, created_by, created_at, updated_by, updated_at) VALUES
+  (gen_random_uuid(), 'Nairobi Main DC', 'NRB-01', 'Nairobi, Kenya', true, NULL, now(), NULL, now())
+ON CONFLICT (code) DO NOTHING;
+
+-- ============================================
+-- APP SETTINGS
+-- ============================================
+--Single row for application-wide settings
+INSERT INTO public.app_settings (
+  id, 
+  brand_name, 
+  primary_color, 
+  secondary_color, 
+  logo_url,
+  default_reporting_currency, 
+  default_supply_currency, 
+  default_sales_currency,
+  invoice_footer_text,
+  created_by,
+  created_at,
+  updated_by,
+  updated_at
+) VALUES (
+  gen_random_uuid(),
+  '254 Thrift Avenue',
+  '#1A1A1A',
+  '#FFFFFF',
+  NULL,
+  'USD',
+  'USD',
+  'KES',
+  'Thank you for your business!',
+  NULL,
+  now(),
+  NULL,
+  now()
+)
+ON CONFLICT DO NOTHING;
+
+-- ============================================
+-- SKUs (Sample Product Catalog)
+-- ============================================
+INSERT INTO public.skus (
+  id, 
+  sku_code, 
+  name, 
+  category, 
+  subcategory,
+  grade_default, 
+  default_bale_weight_kg, 
+  default_pieces_per_bale,
+  is_active,
+  created_by,
+  created_at,
+  updated_by,
+  updated_at
+) VALUES
+  (gen_random_uuid(), 'CHD-LIGHT', 'Children Light Mix', 'kids_wear', 'Light Wear', 'extra_premium', 45.00, '450-500', true, NULL, now(), NULL, now()),
+  (gen_random_uuid(), 'LAD-JEANS', 'Ladies Jeans Pants', 'ladies_wear', 'Jeans', 'extra_premium', 45.00, '100-150', true, NULL, now(), NULL, now()),
+  (gen_random_uuid(), 'MEN-SHIRTS', 'Mens Cotton Shirts', 'mens_wear', 'Shirts', 'premium', 45.00, '250-300', true, NULL, now(), NULL, now()),
+  (gen_random_uuid(), 'HM-CURTAINS', 'Curtains & Drapes', 'home_living', 'Curtains', 'extra_premium', 45.00, '60-70', true, NULL, now(), NULL, now()),
+  (gen_random_uuid(), 'BAG-MIX', 'Mixed Bags', 'bags_accessories', 'Bags', 'extra_premium', 45.00, 'Varies', true, NULL, now(), NULL, now()),
+  (gen_random_uuid(), 'CREME-TOWEL', 'CREME Bath Towels', 'premium_creme', 'Towels', 'creme', 45.00, '48', true, NULL, now(), NULL, now())
+ON CONFLICT (sku_code) DO NOTHING;
+
+-- ============================================
+-- SKU PRICE REFERENCES
+-- ============================================
+--Sample price references (China list prices)
+INSERT INTO public.sku_price_reference (
+  id, 
+  sku_id, 
+  market, 
+  currency_code, 
+  list_price_per_bale, 
+  valid_from,
+  created_by,
+  created_at,
+  updated_by,
+  updated_at
+) 
+SELECT
+  gen_random_uuid(), 
+  id, 
+  'china_list', 
+  'USD', 
+  100.00, 
+  CURRENT_DATE,
+  NULL,
+  now(),
+  NULL,
+  now()
+FROM public.skus
+WHERE sku_code IN ('CHD-LIGHT', 'LAD-JEANS', 'MEN-SHIRTS', 'HM-CURTAINS', 'BAG-MIX', 'CREME-TOWEL')
+ON CONFLICT DO NOTHING;
+
+--Sample price references (Kenya market prices)
+INSERT INTO public.sku_price_reference (
+  id, 
+  sku_id, 
+  market, 
+  currency_code, 
+  list_price_per_bale, 
+  valid_from,
+  created_by,
+  created_at,
+  updated_by,
+  updated_at
+) 
+SELECT
+  gen_random_uuid(), 
+  id, 
+  'kenya_market', 
+  'KES', 
+  25000.00, 
+  CURRENT_DATE,
+  NULL,
+  now(),
+  NULL,
+  now()
+FROM public.skus
+WHERE sku_code IN ('CHD-LIGHT', 'LAD-JEANS', 'MEN-SHIRTS', 'HM-CURTAINS', 'BAG-MIX', 'CREME-TOWEL')
+ON CONFLICT DO NOTHING;
+
+-- ============================================
+-- COMPANIES (Sample Companies)
+-- ============================================
+--Sample supplier company
+INSERT INTO public.companies (
+  id,
+  name,
+  is_supplier,
+  is_buyer,
+  is_vendor,
+  is_logistics,
+  is_internal,
+  phone,
+  email,
+  whatsapp,
+  address,
+  city,
+  country,
+  default_currency,
+  is_active,
+  is_test,
+  created_by,
+  created_at,
+  updated_by,
+  updated_at
+) VALUES (
+  gen_random_uuid(),
+  'Guangzhou Textile Export Co.',
+  true,  -- is_supplier
+  false, -- is_buyer
+  true,  -- is_vendor
+  false, -- is_logistics
+  false, -- is_internal
+  '+86-20-1234-5678',
+  'contact@guangzhou-textile.com',
+  '+86-138-0013-8000',
+  '123 Textile Street',
+  'Guangzhou',
+  'China',
+  'USD',
+  true,
+  false,
+  NULL,
+  now(),
+  NULL,
+  now()
+)
+ON CONFLICT DO NOTHING;
+
+--Sample buyer company
+INSERT INTO public.companies (
+  id,
+  name,
+  is_supplier,
+  is_buyer,
+  is_vendor,
+  is_logistics,
+  is_internal,
+  phone,
+  email,
+  address,
+  city,
+  country,
+  default_currency,
+  is_active,
+  is_test,
+  created_by,
+  created_at,
+  updated_by,
+  updated_at
+) VALUES (
+  gen_random_uuid(),
+  'Nairobi Retail Distributors',
+  false, -- is_supplier
+  true,  -- is_buyer
+  false, -- is_vendor
+  false, -- is_logistics
+  false, -- is_internal
+  '+254-20-123-4567',
+  'orders@nairobi-retail.co.ke',
+  '456 Market Street',
+  'Nairobi',
+  'Kenya',
+  'KES',
+  true,
+  false,
+  NULL,
+  now(),
+  NULL,
+  now()
+)
+ON CONFLICT DO NOTHING;
+
+--Sample company that is both supplier and buyer
+INSERT INTO public.companies (
+  id,
+  name,
+  is_supplier,
+  is_buyer,
+  is_vendor,
+  is_logistics,
+  is_internal,
+  phone,
+  email,
+  address,
+  city,
+  country,
+  default_currency,
+  is_active,
+  is_test,
+  created_by,
+  created_at,
+  updated_by,
+  updated_at
+) VALUES (
+  gen_random_uuid(),
+  'East Africa Trading Partners',
+  true,  -- is_supplier
+  true,  -- is_buyer
+  false, -- is_vendor
+  false, -- is_logistics
+  false, -- is_internal
+  '+254-20-234-5678',
+  'info@eastafrica-trading.com',
+  '789 Business Park',
+  'Nairobi',
+  'Kenya',
+  'KES',
+  true,
+  false,
+  NULL,
+  now(),
+  NULL,
+  now()
+)
+ON CONFLICT DO NOTHING;
+
+-- ============================================
+-- CONTACTS (Sample Contacts for Companies)
+-- ============================================
+--Contact for Guangzhou Textile Export Co. (supplier)
+INSERT INTO public.contacts (
+  id,
+  company_id,
+  full_name,
+  role_title,
+  phone,
+  email,
+  is_primary,
+  is_active,
+  is_test,
+  created_by,
+  created_at,
+  updated_by,
+  updated_at
+)
+SELECT
+  gen_random_uuid(),
+  c.id,
+  'Li Wei',
+  'Sales Manager',
+  '+86-138-0013-8000',
+  'liwei@guangzhou-textile.com',
+  true,
+  true,
+  false,
+  NULL,
+  now(),
+  NULL,
+  now()
+FROM public.companies c
+WHERE c.name = 'Guangzhou Textile Export Co.'
+LIMIT 1
+ON CONFLICT DO NOTHING;
+
+--Contact for Nairobi Retail Distributors (buyer)
+INSERT INTO public.contacts (
+  id,
+  company_id,
+  full_name,
+  role_title,
+  phone,
+  email,
+  is_primary,
+  is_active,
+  is_test,
+  created_by,
+  created_at,
+  updated_by,
+  updated_at
+)
+SELECT
+  gen_random_uuid(),
+  c.id,
+  'James Mwangi',
+  'Procurement Manager',
+  '+254-712-345-678',
+  'james@nairobi-retail.co.ke',
+  true,
+  true,
+  false,
+  NULL,
+  now(),
+  NULL,
+  now()
+FROM public.companies c
+WHERE c.name = 'Nairobi Retail Distributors'
+LIMIT 1
+ON CONFLICT DO NOTHING;
+
+--Contact for East Africa Trading Partners
+INSERT INTO public.contacts (
+  id,
+  company_id,
+  full_name,
+  role_title,
+  phone,
+  email,
+  is_primary,
+  is_active,
+  is_test,
+  created_by,
+  created_at,
+  updated_by,
+  updated_at
+)
+SELECT
+  gen_random_uuid(),
+  c.id,
+  'Sarah Ochieng',
+  'Business Development Manager',
+  '+254-723-456-789',
+  'sarah@eastafrica-trading.com',
+  true,
+  true,
+  false,
+  NULL,
+  now(),
+  NULL,
+  now()
+FROM public.companies c
+WHERE c.name = 'East Africa Trading Partners'
+LIMIT 1
+ON CONFLICT DO NOTHING;
+
+-- ============================================
+-- DAILY FX RATES
+-- ============================================
+--Initial FX snapshot for today
+--Note: These are sample rates. In production, fetch from ExchangeRate API or update manually.
+INSERT INTO public.daily_fx_rates (
+  id,
+  rate_date,
+  usd_to_kes,
+  usd_to_cny,
+  kes_to_cny,
+  created_by,
+  created_at,
+  updated_by,
+  updated_at
+) VALUES (
+  gen_random_uuid(),
+  CURRENT_DATE,
+  128.50,
+  7.02,
+  0.0546,
+  NULL,
+  now(),
+  NULL,
+  now()
+)
+ON CONFLICT (rate_date) DO NOTHING;
+
+-- ============================================
+-- NOTES
+-- ============================================
+--1. All seed data uses is_test = false (live data)
+--2. created_by and updated_by are set to NULL for seed data
+--3. Use ON CONFLICT to allow re-running this script safely
+--4. Companies include sample suppliers, buyers, and a company that is both
+--5. Contacts are linked to companies and marked as primary
+--6. FX rates are set for current date - update or fetch from API as needed
+--7. Warehouse code 'NRB-01' should be used as default_warehouse_id in profiles if needed
