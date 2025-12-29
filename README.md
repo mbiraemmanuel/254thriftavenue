@@ -37,7 +37,6 @@ A comprehensive business management system for managing companies, deals, shipme
 
 ```
 254thriftavenue/
-├── archive/              # Archived previous implementation
 ├── backend/              # Express API server
 │   ├── src/
 │   │   ├── config/       # Database and app configuration

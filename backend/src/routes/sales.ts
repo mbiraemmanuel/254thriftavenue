@@ -71,24 +71,31 @@ router.get('/orders/:id', authenticateUser, async (req: Request, res: Response) 
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { id } = req.params;
 
     // Get order
-    const { data: order, error: orderError } = await supabase
+    let orderQuery = supabase
       .from('sales_orders')
       .select('*, companies(*), warehouses(code, name)')
       .eq('id', id)
-      .eq('is_test', isTest)
-      .single();
+      .eq('is_test', isTest);
+    
+    orderQuery = addOrganizationFilter(orderQuery, userRole, userOrgId);
+    const { data: order, error: orderError } = await orderQuery.single();
 
     if (orderError) throw orderError;
 
     // Get order lines
-    const { data: lines, error: linesError } = await supabase
+    let linesQuery = supabase
       .from('sales_order_lines')
       .select('*, skus(sku_code, name), bales(bale_code)')
       .eq('sales_order_id', id)
-      .eq('is_test', isTest)
+      .eq('is_test', isTest);
+    
+    linesQuery = addOrganizationFilter(linesQuery, userRole, userOrgId);
+    const { data: lines, error: linesError } = await linesQuery
       .order('created_at', { ascending: true });
 
     if (linesError) throw linesError;
@@ -117,7 +124,19 @@ router.post('/orders', authenticateUser, async (req: Request, res: Response) => 
     const supabase = getSupabaseClient();
     const userId = req.user!.id;
     const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
+    const organizationId = getUserOrganizationId(userRole, userOrgId);
     const orderData: CreateSalesOrderRequest = req.body;
+
+    if (!organizationId) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          message: 'User must be associated with an organization',
+        },
+      });
+    }
 
     if (!orderData.company_id || !orderData.warehouse_id) {
       return res.status(400).json({
@@ -156,6 +175,7 @@ router.post('/orders', authenticateUser, async (req: Request, res: Response) => 
         vat_amount: 0,
         total_amount: 0,
         payment_status: 'unpaid',
+        organization_id: organizationId,
         is_test: isTest,
         created_by: userId,
         updated_by: userId,
@@ -197,14 +217,29 @@ router.post('/scan', authenticateUser, async (req: Request, res: Response) => {
       });
     }
 
-    // Get order
-    const { data: order, error: orderError } = await supabase
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
+    const organizationId = getUserOrganizationId(userRole, userOrgId);
+
+    if (!organizationId) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          message: 'User must be associated with an organization',
+        },
+      });
+    }
+
+    // Get order - verify it belongs to user's organization
+    let orderQuery = supabase
       .from('sales_orders')
       .select('*')
       .eq('id', sales_order_id)
       .eq('is_test', isTest)
-      .eq('status', 'draft')
-      .single();
+      .eq('status', 'draft');
+    
+    orderQuery = addOrganizationFilter(orderQuery, userRole, userOrgId);
+    const { data: order, error: orderError } = await orderQuery.single();
 
     if (orderError || !order) {
       return res.status(404).json({
@@ -215,13 +250,15 @@ router.post('/scan', authenticateUser, async (req: Request, res: Response) => {
       });
     }
 
-    // Find bale
-    const { data: bale, error: baleError } = await supabase
+    // Find bale - verify it belongs to user's organization
+    let baleQuery = supabase
       .from('bales')
       .select('*, skus(sku_code, name)')
       .eq('bale_code', bale_code)
-      .eq('is_test', isTest)
-      .single();
+      .eq('is_test', isTest);
+    
+    baleQuery = addOrganizationFilter(baleQuery, userRole, userOrgId);
+    const { data: bale, error: baleError } = await baleQuery.single();
 
     if (baleError || !bale) {
       return res.status(404).json({
@@ -243,12 +280,14 @@ router.post('/scan', authenticateUser, async (req: Request, res: Response) => {
     }
 
     // Check if bale is already in the order
-    const { data: existingLine } = await supabase
+    let existingLineQuery = supabase
       .from('sales_order_lines')
       .select('id')
       .eq('sales_order_id', sales_order_id)
-      .eq('bale_id', bale.id)
-      .single();
+      .eq('bale_id', bale.id);
+    
+    existingLineQuery = addOrganizationFilter(existingLineQuery, userRole, userOrgId);
+    const { data: existingLine } = await existingLineQuery.single();
 
     if (existingLine) {
       return res.status(400).json({
@@ -296,6 +335,7 @@ router.post('/scan', authenticateUser, async (req: Request, res: Response) => {
         line_total_amount: price, // For now, 1 bale per line
         reporting_currency_total: reportingCurrencyTotal,
         fx_rate_id: fxRateId,
+        organization_id: organizationId,
         is_test: isTest,
         created_by: userId,
         updated_by: userId,
@@ -335,15 +375,19 @@ router.delete('/orders/:id/lines/:lineId', authenticateUser, async (req: Request
     const supabase = getSupabaseClient();
     const userId = req.user!.id;
     const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { id: orderId, lineId } = req.params;
 
-    // Verify order is draft
-    const { data: order } = await supabase
+    // Verify order is draft and belongs to user's organization
+    let orderQuery = supabase
       .from('sales_orders')
       .select('status')
       .eq('id', orderId)
-      .eq('is_test', isTest)
-      .single();
+      .eq('is_test', isTest);
+    
+    orderQuery = addOrganizationFilter(orderQuery, userRole, userOrgId);
+    const { data: order } = await orderQuery.single();
 
     if (!order || order.status !== 'draft') {
       return res.status(400).json({
@@ -354,12 +398,34 @@ router.delete('/orders/:id/lines/:lineId', authenticateUser, async (req: Request
       });
     }
 
-    const { error } = await supabase
+    // Check if line exists and belongs to user's organization
+    let lineCheckQuery = supabase
       .from('sales_order_lines')
-      .delete()
+      .select('id')
       .eq('id', lineId)
       .eq('sales_order_id', orderId)
       .eq('is_test', isTest);
+    
+    lineCheckQuery = addOrganizationFilter(lineCheckQuery, userRole, userOrgId);
+    const { data: existingLine, error: fetchError } = await lineCheckQuery.single();
+
+    if (fetchError || !existingLine) {
+      return res.status(404).json({
+        success: false,
+        error: {
+          message: 'Order line not found',
+        },
+      });
+    }
+
+    let deleteQuery = supabase
+      .from('sales_order_lines')
+      .delete()
+      .eq('id', lineId)
+      .eq('sales_order_id', orderId);
+    
+    deleteQuery = addOrganizationFilter(deleteQuery, userRole, userOrgId);
+    const { error } = await deleteQuery;
 
     if (error) throw error;
 
@@ -387,6 +453,8 @@ router.patch('/orders/:id/lines/:lineId', authenticateUser, async (req: Request,
     const supabase = getSupabaseClient();
     const userId = req.user!.id;
     const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { id: orderId, lineId } = req.params;
     const { unit_price_amount } = req.body;
 
@@ -399,13 +467,15 @@ router.patch('/orders/:id/lines/:lineId', authenticateUser, async (req: Request,
       });
     }
 
-    // Verify order is draft
-    const { data: order } = await supabase
+    // Verify order is draft and belongs to user's organization
+    let orderQuery = supabase
       .from('sales_orders')
       .select('status, currency_code')
       .eq('id', orderId)
-      .eq('is_test', isTest)
-      .single();
+      .eq('is_test', isTest);
+    
+    orderQuery = addOrganizationFilter(orderQuery, userRole, userOrgId);
+    const { data: order } = await orderQuery.single();
 
     if (!order || order.status !== 'draft') {
       return res.status(400).json({
@@ -416,7 +486,27 @@ router.patch('/orders/:id/lines/:lineId', authenticateUser, async (req: Request,
       });
     }
 
-    const { data, error } = await supabase
+    // Check if line exists and belongs to user's organization
+    let lineCheckQuery = supabase
+      .from('sales_order_lines')
+      .select('id')
+      .eq('id', lineId)
+      .eq('sales_order_id', orderId)
+      .eq('is_test', isTest);
+    
+    lineCheckQuery = addOrganizationFilter(lineCheckQuery, userRole, userOrgId);
+    const { data: existingLine, error: fetchError } = await lineCheckQuery.single();
+
+    if (fetchError || !existingLine) {
+      return res.status(404).json({
+        success: false,
+        error: {
+          message: 'Order line not found',
+        },
+      });
+    }
+
+    let updateQuery = supabase
       .from('sales_order_lines')
       .update({
         unit_price_amount: unit_price_amount,
@@ -425,10 +515,10 @@ router.patch('/orders/:id/lines/:lineId', authenticateUser, async (req: Request,
         updated_at: new Date().toISOString(),
       })
       .eq('id', lineId)
-      .eq('sales_order_id', orderId)
-      .eq('is_test', isTest)
-      .select()
-      .single();
+      .eq('sales_order_id', orderId);
+    
+    updateQuery = addOrganizationFilter(updateQuery, userRole, userOrgId);
+    const { data, error } = await updateQuery.select().single();
 
     if (error) throw error;
 
@@ -456,16 +546,20 @@ router.post('/orders/:id/finalize', authenticateUser, async (req: Request, res: 
     const supabase = getSupabaseClient();
     const userId = req.user!.id;
     const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { id } = req.params;
     const finalizeData: FinalizeOrderRequest = req.body;
 
-    // Get order
-    const { data: order, error: orderError } = await supabase
+    // Get order - verify it belongs to user's organization
+    let orderQuery = supabase
       .from('sales_orders')
       .select('*')
       .eq('id', id)
-      .eq('is_test', isTest)
-      .single();
+      .eq('is_test', isTest);
+    
+    orderQuery = addOrganizationFilter(orderQuery, userRole, userOrgId);
+    const { data: order, error: orderError } = await orderQuery.single();
 
     if (orderError || !order) {
       return res.status(404).json({
@@ -485,12 +579,15 @@ router.post('/orders/:id/finalize', authenticateUser, async (req: Request, res: 
       });
     }
 
-    // Get order lines
-    const { data: lines, error: linesError } = await supabase
+    // Get order lines - verify they belong to user's organization
+    let linesQuery = supabase
       .from('sales_order_lines')
       .select('*')
       .eq('sales_order_id', id)
       .eq('is_test', isTest);
+    
+    linesQuery = addOrganizationFilter(linesQuery, userRole, userOrgId);
+    const { data: lines, error: linesError } = await linesQuery;
 
     if (linesError) throw linesError;
 
@@ -533,7 +630,7 @@ router.post('/orders/:id/finalize', authenticateUser, async (req: Request, res: 
       totalReportingCurrency = total;
     }
 
-    const { data: updatedOrder, error: updateError } = await supabase
+    let updateOrderQuery = supabase
       .from('sales_orders')
       .update({
         status: 'finalized',
@@ -548,46 +645,61 @@ router.post('/orders/:id/finalize', authenticateUser, async (req: Request, res: 
         updated_by: userId,
         updated_at: new Date().toISOString(),
       })
-      .eq('id', id)
-      .select()
-      .single();
+      .eq('id', id);
+    
+    updateOrderQuery = addOrganizationFilter(updateOrderQuery, userRole, userOrgId);
+    const { data: updatedOrder, error: updateError } = await updateOrderQuery.select().single();
 
     if (updateError) throw updateError;
 
-    // Update bale statuses to 'sold'
-    const baleIds = lines.map(line => line.bale_id);
-    const { error: baleUpdateError } = await supabase
-      .from('bales')
-      .update({
-        status: 'sold',
-        updated_by: userId,
-        updated_at: new Date().toISOString(),
-      })
-      .in('id', baleIds)
-      .eq('is_test', isTest);
+    // Update bale statuses to 'sold' - filter by organization
+    const baleIds = lines.map(line => line.bale_id).filter(Boolean);
+    if (baleIds.length > 0) {
+      let baleUpdateQuery = supabase
+        .from('bales')
+        .update({
+          status: 'sold',
+          updated_by: userId,
+          updated_at: new Date().toISOString(),
+        })
+        .in('id', baleIds)
+        .eq('is_test', isTest);
+      
+      baleUpdateQuery = addOrganizationFilter(baleUpdateQuery, userRole, userOrgId);
+      const { error: baleUpdateError } = await baleUpdateQuery;
 
-    if (baleUpdateError) {
-      console.error('Error updating bale statuses:', baleUpdateError);
-      // Don't fail the whole operation
+      if (baleUpdateError) {
+        console.error('Error updating bale statuses:', baleUpdateError);
+        // Don't fail the whole operation
+      }
     }
 
     // Create inventory movements
-    const movements = baleIds.map(baleId => ({
-      bale_id: baleId,
-      warehouse_id: order.warehouse_id,
-      movement_type: 'out',
-      related_deal_id: null,
-      movement_reason: 'sale',
-      quantity: 1,
-      movement_date: new Date().toISOString(),
-      is_test: isTest,
-      created_by: userId,
-      updated_by: userId,
-    }));
+    const organizationId = getUserOrganizationId(userRole, userOrgId);
+    if (organizationId && baleIds.length > 0) {
+      const movements = baleIds.map(baleId => ({
+        bale_id: baleId,
+        warehouse_id: order.warehouse_id,
+        movement_type: 'out',
+        related_deal_id: null,
+        movement_reason: 'sale',
+        quantity: 1,
+        movement_date: new Date().toISOString(),
+        organization_id: organizationId,
+        is_test: isTest,
+        created_by: userId,
+        updated_by: userId,
+      }));
 
-    const { error: movementError } = await supabase
-      .from('inventory_movements')
-      .insert(movements);
+      const { error: movementError } = await supabase
+        .from('inventory_movements')
+        .insert(movements);
+
+      if (movementError) {
+        console.error('Error creating inventory movements:', movementError);
+        // Don't fail the whole operation
+      }
+    }
 
     if (movementError) {
       console.error('Error creating inventory movements:', movementError);

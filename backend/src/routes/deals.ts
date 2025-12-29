@@ -114,18 +114,22 @@ router.get('/:id', authenticateUser, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { id } = req.params;
 
     //Get deal
-    const { data: deal, error: dealError } = await supabase
+    let dealQuery = supabase
       .from('deals')
       .select(`
         *,
         companies(name)
       `)
       .eq('id', id)
-      .eq('is_test', isTest)
-      .single();
+      .eq('is_test', isTest);
+    
+    dealQuery = addOrganizationFilter(dealQuery, userRole, userOrgId);
+    const { data: deal, error: dealError } = await dealQuery.single();
 
     if (dealError) throw dealError;
     if (!deal) {
@@ -136,7 +140,7 @@ router.get('/:id', authenticateUser, async (req: Request, res: Response) => {
     }
 
     //Get deal lines
-    const { data: dealLines, error: linesError } = await supabase
+    let dealLinesQuery = supabase
       .from('deal_lines')
       .select(`
         *,
@@ -144,7 +148,10 @@ router.get('/:id', authenticateUser, async (req: Request, res: Response) => {
         warehouses(code, name)
       `)
       .eq('deal_id', id)
-      .eq('is_test', isTest)
+      .eq('is_test', isTest);
+    
+    dealLinesQuery = addOrganizationFilter(dealLinesQuery, userRole, userOrgId);
+    const { data: dealLines, error: linesError } = await dealLinesQuery
       .order('created_at', { ascending: true });
 
     if (linesError) throw linesError;
@@ -171,6 +178,16 @@ router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager']),
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
     const userId = req.user?.id;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
+    const organizationId = getUserOrganizationId(userRole, userOrgId);
+
+    if (!organizationId) {
+      return res.status(400).json({
+        success: false,
+        error: 'User must be associated with an organization',
+      });
+    }
 
     const {
       title,
@@ -229,6 +246,7 @@ router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager']),
         amount_reporting_currency: amountReportingCurrency,
         source,
         notes,
+        organization_id: organizationId,
         is_test: isTest,
         created_by: userId,
         updated_by: userId,
@@ -257,15 +275,19 @@ router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
     const userId = req.user?.id;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { id } = req.params;
 
-    //Check if deal exists
-    const { data: existingDeal, error: fetchError } = await supabase
+    //Check if deal exists and belongs to user's organization
+    let dealCheckQuery = supabase
       .from('deals')
       .select('id, close_date, currency_code, amount')
       .eq('id', id)
-      .eq('is_test', isTest)
-      .single();
+      .eq('is_test', isTest);
+    
+    dealCheckQuery = addOrganizationFilter(dealCheckQuery, userRole, userOrgId);
+    const { data: existingDeal, error: fetchError } = await dealCheckQuery.single();
 
     if (fetchError || !existingDeal) {
       return res.status(404).json({
@@ -318,12 +340,13 @@ router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager
       }
     }
 
-    const { data: deal, error } = await supabase
+    let updateQuery = supabase
       .from('deals')
       .update(updateData)
-      .eq('id', id)
-      .select()
-      .single();
+      .eq('id', id);
+    
+    updateQuery = addOrganizationFilter(updateQuery, userRole, userOrgId);
+    const { data: deal, error } = await updateQuery.select().single();
 
     if (error) throw error;
 
@@ -345,15 +368,19 @@ router.delete('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manage
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { id } = req.params;
 
-    //Check if deal exists
-    const { data: existingDeal, error: fetchError } = await supabase
+    //Check if deal exists and belongs to user's organization
+    let dealCheckQuery = supabase
       .from('deals')
       .select('id')
       .eq('id', id)
-      .eq('is_test', isTest)
-      .single();
+      .eq('is_test', isTest);
+    
+    dealCheckQuery = addOrganizationFilter(dealCheckQuery, userRole, userOrgId);
+    const { data: existingDeal, error: fetchError } = await dealCheckQuery.single();
 
     if (fetchError || !existingDeal) {
       return res.status(404).json({
@@ -362,10 +389,13 @@ router.delete('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manage
       });
     }
 
-    const { error } = await supabase
+    let deleteQuery = supabase
       .from('deals')
       .delete()
       .eq('id', id);
+    
+    deleteQuery = addOrganizationFilter(deleteQuery, userRole, userOrgId);
+    const { error } = await deleteQuery;
 
     if (error) throw error;
 
@@ -388,7 +418,17 @@ router.post('/:id/lines', authenticateUser, authorizeRoles(['Administrator', 'Ma
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
     const userId = req.user?.id;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
+    const organizationId = getUserOrganizationId(userRole, userOrgId);
     const { id: dealId } = req.params;
+
+    if (!organizationId) {
+      return res.status(400).json({
+        success: false,
+        error: 'User must be associated with an organization',
+      });
+    }
 
     const {
       sku_id,
@@ -406,13 +446,15 @@ router.post('/:id/lines', authenticateUser, authorizeRoles(['Administrator', 'Ma
       });
     }
 
-    //Get deal to get FX rate
-    const { data: deal, error: dealError } = await supabase
+    //Get deal to get FX rate - verify it belongs to user's organization
+    let dealQuery = supabase
       .from('deals')
       .select('fx_rate_id, close_date')
       .eq('id', dealId)
-      .eq('is_test', isTest)
-      .single();
+      .eq('is_test', isTest);
+    
+    dealQuery = addOrganizationFilter(dealQuery, userRole, userOrgId);
+    const { data: deal, error: dealError } = await dealQuery.single();
 
     if (dealError || !deal) {
       return res.status(404).json({
@@ -457,6 +499,7 @@ router.post('/:id/lines', authenticateUser, authorizeRoles(['Administrator', 'Ma
         fx_rate_id: deal.fx_rate_id || null,
         line_total_reporting_currency: lineTotalReportingCurrency,
         status,
+        organization_id: organizationId,
         is_test: isTest,
         created_by: userId,
         updated_by: userId,
@@ -485,16 +528,20 @@ router.patch('/:id/lines/:lineId', authenticateUser, authorizeRoles(['Administra
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
     const userId = req.user?.id;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { id: dealId, lineId } = req.params;
 
-    //Check if deal line exists
-    const { data: existingLine, error: fetchError } = await supabase
+    //Check if deal line exists and belongs to user's organization
+    let lineCheckQuery = supabase
       .from('deal_lines')
-      .select('id, deal_id')
+      .select('id, deal_id, unit_price_amount, quantity, unit_price_currency')
       .eq('id', lineId)
       .eq('deal_id', dealId)
-      .eq('is_test', isTest)
-      .single();
+      .eq('is_test', isTest);
+    
+    lineCheckQuery = addOrganizationFilter(lineCheckQuery, userRole, userOrgId);
+    const { data: existingLine, error: fetchError } = await lineCheckQuery.single();
 
     if (fetchError || !existingLine) {
       return res.status(404).json({
@@ -503,12 +550,14 @@ router.patch('/:id/lines/:lineId', authenticateUser, authorizeRoles(['Administra
       });
     }
 
-    //Get deal for FX rate
-    const { data: deal } = await supabase
+    //Get deal for FX rate - verify it belongs to user's organization
+    let dealQuery = supabase
       .from('deals')
       .select('fx_rate_id')
-      .eq('id', dealId)
-      .single();
+      .eq('id', dealId);
+    
+    dealQuery = addOrganizationFilter(dealQuery, userRole, userOrgId);
+    const { data: deal } = await dealQuery.single();
 
     const updateData: any = {
       updated_by: userId,
@@ -551,12 +600,13 @@ router.patch('/:id/lines/:lineId', authenticateUser, authorizeRoles(['Administra
       }
     }
 
-    const { data: dealLine, error } = await supabase
+    let updateQuery = supabase
       .from('deal_lines')
       .update(updateData)
-      .eq('id', lineId)
-      .select()
-      .single();
+      .eq('id', lineId);
+    
+    updateQuery = addOrganizationFilter(updateQuery, userRole, userOrgId);
+    const { data: dealLine, error } = await updateQuery.select().single();
 
     if (error) throw error;
 
@@ -578,16 +628,20 @@ router.delete('/:id/lines/:lineId', authenticateUser, authorizeRoles(['Administr
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { id: dealId, lineId } = req.params;
 
-    //Check if deal line exists
-    const { data: existingLine, error: fetchError } = await supabase
+    //Check if deal line exists and belongs to user's organization
+    let lineCheckQuery = supabase
       .from('deal_lines')
       .select('id')
       .eq('id', lineId)
       .eq('deal_id', dealId)
-      .eq('is_test', isTest)
-      .single();
+      .eq('is_test', isTest);
+    
+    lineCheckQuery = addOrganizationFilter(lineCheckQuery, userRole, userOrgId);
+    const { data: existingLine, error: fetchError } = await lineCheckQuery.single();
 
     if (fetchError || !existingLine) {
       return res.status(404).json({
@@ -596,10 +650,13 @@ router.delete('/:id/lines/:lineId', authenticateUser, authorizeRoles(['Administr
       });
     }
 
-    const { error } = await supabase
+    let deleteQuery = supabase
       .from('deal_lines')
       .delete()
       .eq('id', lineId);
+    
+    deleteQuery = addOrganizationFilter(deleteQuery, userRole, userOrgId);
+    const { error } = await deleteQuery;
 
     if (error) throw error;
 

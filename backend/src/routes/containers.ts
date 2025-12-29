@@ -72,22 +72,32 @@ router.get('/', authenticateUser, async (req: Request, res: Response) => {
 router.get('/:id', authenticateUser, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
+    const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { id } = req.params;
 
     // Get container
-    const { data: container, error: containerError } = await supabase
+    let containerQuery = supabase
       .from('containers')
       .select('*')
       .eq('id', id)
-      .single();
+      .eq('is_test', isTest);
+    
+    containerQuery = addOrganizationFilter(containerQuery, userRole, userOrgId);
+    const { data: container, error: containerError } = await containerQuery.single();
 
     if (containerError) throw containerError;
 
     // Get container lots
-    const { data: lots, error: lotsError } = await supabase
+    let lotsQuery = supabase
       .from('container_sku_lots')
       .select('*')
       .eq('container_id', id)
+      .eq('is_test', isTest);
+    
+    lotsQuery = addOrganizationFilter(lotsQuery, userRole, userOrgId);
+    const { data: lots, error: lotsError } = await lotsQuery
       .order('created_at', { ascending: true });
 
     if (lotsError) throw lotsError;

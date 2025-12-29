@@ -66,7 +66,7 @@ router.get('/', authenticateUser, async (req: Request, res: Response) => {
     const supabase = getSupabaseClient();
     const userOrgId = req.user?.profile?.organization_id;
 
-    // Build query - super admins see all, regular admins see only their organization
+    // Build query - ALL users (including Super Administrators) see only their assigned organization
     let query = supabase
       .from('profiles')
       .select(`
@@ -74,8 +74,8 @@ router.get('/', authenticateUser, async (req: Request, res: Response) => {
         organization:organizations(id, name, code)
       `);
 
-    // Filter by organization if not super admin
-    if (userRole !== 'Super Administrator' && userOrgId) {
+    // Filter by organization - ALL users see only their assigned organization_id
+    if (userOrgId) {
       query = query.eq('organization_id', userOrgId);
     }
 
@@ -101,7 +101,7 @@ router.get('/', authenticateUser, async (req: Request, res: Response) => {
           organization:organizations(id, name, code)
         `);
       
-      if (userRole !== 'Super Administrator' && userOrgId) {
+      if (userOrgId) {
         fallbackQuery = fallbackQuery.eq('organization_id', userOrgId);
       }
       
@@ -118,7 +118,7 @@ router.get('/', authenticateUser, async (req: Request, res: Response) => {
             organization:organizations(id, name, code)
           `);
         
-        if (userRole !== 'Super Administrator' && userOrgId) {
+        if (userOrgId) {
           noOrderQuery = noOrderQuery.eq('organization_id', userOrgId);
         }
         
@@ -249,31 +249,49 @@ router.patch('/me', authenticateUser, async (req: Request, res: Response) => {
       }
     }
 
-    // Validate currency codes if provided
-    const validCurrencies = ['USD', 'KES', 'CNY'];
-    if (filteredData.preferred_supply_currency && !validCurrencies.includes(filteredData.preferred_supply_currency)) {
-      return res.status(400).json({
-        success: false,
-        error: {
-          message: 'preferred_supply_currency must be one of: USD, KES, CNY',
-        },
-      });
-    }
-    if (filteredData.preferred_sales_currency && !validCurrencies.includes(filteredData.preferred_sales_currency)) {
-      return res.status(400).json({
-        success: false,
-        error: {
-          message: 'preferred_sales_currency must be one of: USD, KES, CNY',
-        },
-      });
-    }
-    if (filteredData.preferred_reporting_currency && !validCurrencies.includes(filteredData.preferred_reporting_currency)) {
-      return res.status(400).json({
-        success: false,
-        error: {
-          message: 'preferred_reporting_currency must be one of: USD, KES, CNY',
-        },
-      });
+    // Validate currency codes if provided - fetch from database
+    if (filteredData.preferred_supply_currency || filteredData.preferred_sales_currency || filteredData.preferred_reporting_currency) {
+      const { data: currencies, error: currenciesError } = await supabase
+        .from('currencies')
+        .select('code')
+        .order('code', { ascending: true });
+
+      if (currenciesError) {
+        console.error('Error fetching currencies for validation:', currenciesError);
+        return res.status(500).json({
+          success: false,
+          error: {
+            message: 'Failed to validate currency codes',
+          },
+        });
+      }
+
+      const validCurrencyCodes = (currencies || []).map((c: any) => c.code);
+
+      if (filteredData.preferred_supply_currency && !validCurrencyCodes.includes(filteredData.preferred_supply_currency)) {
+        return res.status(400).json({
+          success: false,
+          error: {
+            message: `preferred_supply_currency must be one of: ${validCurrencyCodes.join(', ')}`,
+          },
+        });
+      }
+      if (filteredData.preferred_sales_currency && !validCurrencyCodes.includes(filteredData.preferred_sales_currency)) {
+        return res.status(400).json({
+          success: false,
+          error: {
+            message: `preferred_sales_currency must be one of: ${validCurrencyCodes.join(', ')}`,
+          },
+        });
+      }
+      if (filteredData.preferred_reporting_currency && !validCurrencyCodes.includes(filteredData.preferred_reporting_currency)) {
+        return res.status(400).json({
+          success: false,
+          error: {
+            message: `preferred_reporting_currency must be one of: ${validCurrencyCodes.join(', ')}`,
+          },
+        });
+      }
     }
 
     // Add update metadata

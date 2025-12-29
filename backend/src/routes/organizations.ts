@@ -55,11 +55,27 @@ router.get('/', authenticateUser, async (req: Request, res: Response) => {
       throw error;
     }
 
-    console.log(`Successfully fetched ${organizations?.length || 0} organizations`);
+    // Fetch brand_name from app_settings for each organization
+    const organizationsWithBrand = await Promise.all(
+      (organizations || []).map(async (org: any) => {
+        const { data: appSettings } = await supabase
+          .from('app_settings')
+          .select('brand_name')
+          .eq('organization_id', org.id)
+          .single();
+        
+        return {
+          ...org,
+          brand_name: appSettings?.brand_name || null,
+        };
+      })
+    );
+
+    console.log(`Successfully fetched ${organizationsWithBrand?.length || 0} organizations`);
 
     return res.json({
       success: true,
-      data: organizations || [],
+      data: organizationsWithBrand || [],
     });
   } catch (error: any) {
     console.error('Error fetching organizations:', error);
@@ -105,9 +121,19 @@ router.get('/:id', authenticateUser, async (req: Request, res: Response) => {
       });
     }
 
+    // Fetch brand_name from app_settings
+    const { data: appSettings } = await supabase
+      .from('app_settings')
+      .select('brand_name')
+      .eq('organization_id', id)
+      .single();
+
     return res.json({
       success: true,
-      data: organization,
+      data: {
+        ...organization,
+        brand_name: appSettings?.brand_name || null,
+      },
     });
   } catch (error: any) {
     console.error('Error fetching organization:', error);
@@ -134,7 +160,7 @@ router.post('/', authenticateUser, async (req: Request, res: Response) => {
     }
 
     const supabase = getSupabaseClient();
-    const { name, code, is_active = true } = req.body;
+    const { name, code, is_active = true, brand_name } = req.body;
 
     // Validation
     if (!name || !code) {
@@ -181,9 +207,34 @@ router.post('/', authenticateUser, async (req: Request, res: Response) => {
 
     if (error) throw error;
 
+    // Create app_settings record with brand_name (defaults to organization name if not provided)
+    const brandNameToUse = brand_name || name;
+    const { error: appSettingsError } = await supabase
+      .from('app_settings')
+      .insert({
+        organization_id: organization.id,
+        brand_name: brandNameToUse,
+        primary_color: '#000000',
+        secondary_color: '#FFFFFF',
+        default_reporting_currency: 'USD',
+        default_supply_currency: 'USD',
+        default_sales_currency: 'KES',
+        created_by: req.user?.id || null,
+        updated_by: req.user?.id || null,
+      });
+
+    if (appSettingsError) {
+      console.error('Error creating app_settings:', appSettingsError);
+      // Don't fail the organization creation if app_settings creation fails
+      // but log the error
+    }
+
     return res.status(201).json({
       success: true,
-      data: organization,
+      data: {
+        ...organization,
+        brand_name: brandNameToUse,
+      },
       message: 'Organization created successfully',
     });
   } catch (error: any) {
@@ -212,7 +263,7 @@ router.patch('/:id', authenticateUser, async (req: Request, res: Response) => {
 
     const supabase = getSupabaseClient();
     const { id } = req.params;
-    const { name, code, is_active } = req.body;
+    const { name, code, is_active, brand_name } = req.body;
 
     // Build update object
     const updateData: any = {
@@ -265,9 +316,73 @@ router.patch('/:id', authenticateUser, async (req: Request, res: Response) => {
       });
     }
 
+    // Update app_settings brand_name if provided
+    let finalBrandName = null;
+    if (brand_name !== undefined) {
+      // Check if app_settings exists for this organization
+      const { data: existingSettings } = await supabase
+        .from('app_settings')
+        .select('id')
+        .eq('organization_id', id)
+        .single();
+
+      const brandNameToUse = brand_name || organization.name;
+      
+      if (existingSettings) {
+        // Update existing app_settings
+        const { error: appSettingsError } = await supabase
+          .from('app_settings')
+          .update({
+            brand_name: brandNameToUse,
+            updated_by: req.user?.id || null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('organization_id', id);
+
+        if (appSettingsError) {
+          console.error('Error updating app_settings:', appSettingsError);
+        } else {
+          finalBrandName = brandNameToUse;
+        }
+      } else {
+        // Create app_settings if it doesn't exist
+        const { error: appSettingsError } = await supabase
+          .from('app_settings')
+          .insert({
+            organization_id: id,
+            brand_name: brandNameToUse,
+            primary_color: '#000000',
+            secondary_color: '#FFFFFF',
+            default_reporting_currency: 'USD',
+            default_supply_currency: 'USD',
+            default_sales_currency: 'KES',
+            created_by: req.user?.id || null,
+            updated_by: req.user?.id || null,
+          });
+
+        if (appSettingsError) {
+          console.error('Error creating app_settings:', appSettingsError);
+        } else {
+          finalBrandName = brandNameToUse;
+        }
+      }
+    } else {
+      // If brand_name not provided, fetch current value
+      const { data: appSettings } = await supabase
+        .from('app_settings')
+        .select('brand_name')
+        .eq('organization_id', id)
+        .single();
+      
+      finalBrandName = appSettings?.brand_name || null;
+    }
+
     return res.json({
       success: true,
-      data: organization,
+      data: {
+        ...organization,
+        brand_name: finalBrandName,
+      },
       message: 'Organization updated successfully',
     });
   } catch (error: any) {

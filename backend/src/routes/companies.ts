@@ -90,15 +90,19 @@ router.get('/:id', authenticateUser, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { id } = req.params;
 
     //Get company
-    const { data: company, error: companyError } = await supabase
+    let companyQuery = supabase
       .from('companies')
       .select('*')
       .eq('id', id)
-      .eq('is_test', isTest)
-      .single();
+      .eq('is_test', isTest);
+    
+    companyQuery = addOrganizationFilter(companyQuery, userRole, userOrgId);
+    const { data: company, error: companyError } = await companyQuery.single();
 
     if (companyError) throw companyError;
     if (!company) {
@@ -109,11 +113,14 @@ router.get('/:id', authenticateUser, async (req: Request, res: Response) => {
     }
 
     //Get contacts
-    const { data: contacts, error: contactsError } = await supabase
+    let contactsQuery = supabase
       .from('contacts')
       .select('*')
       .eq('company_id', id)
-      .eq('is_test', isTest)
+      .eq('is_test', isTest);
+    
+    contactsQuery = addOrganizationFilter(contactsQuery, userRole, userOrgId);
+    const { data: contacts, error: contactsError } = await contactsQuery
       .order('is_primary', { ascending: false })
       .order('full_name', { ascending: true });
 
@@ -141,6 +148,16 @@ router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager']),
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
     const userId = req.user?.id;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
+    const organizationId = getUserOrganizationId(userRole, userOrgId);
+
+    if (!organizationId) {
+      return res.status(400).json({
+        success: false,
+        error: 'User must be associated with an organization',
+      });
+    }
 
     const {
       name,
@@ -185,6 +202,7 @@ router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager']),
         country,
         default_currency,
         is_active,
+        organization_id: organizationId,
         is_test: isTest,
         created_by: userId,
         updated_by: userId,
@@ -213,15 +231,19 @@ router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
     const userId = req.user?.id;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { id } = req.params;
 
-    //Check if company exists
-    const { data: existingCompany, error: fetchError } = await supabase
+    //Check if company exists and belongs to user's organization
+    let companyCheckQuery = supabase
       .from('companies')
       .select('id')
       .eq('id', id)
-      .eq('is_test', isTest)
-      .single();
+      .eq('is_test', isTest);
+    
+    companyCheckQuery = addOrganizationFilter(companyCheckQuery, userRole, userOrgId);
+    const { data: existingCompany, error: fetchError } = await companyCheckQuery.single();
 
     if (fetchError || !existingCompany) {
       return res.status(404).json({
@@ -252,12 +274,13 @@ router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager
     if (req.body.default_currency !== undefined) updateData.default_currency = req.body.default_currency;
     if (req.body.is_active !== undefined) updateData.is_active = req.body.is_active;
 
-    const { data: company, error } = await supabase
+    let updateQuery = supabase
       .from('companies')
       .update(updateData)
-      .eq('id', id)
-      .select()
-      .single();
+      .eq('id', id);
+    
+    updateQuery = addOrganizationFilter(updateQuery, userRole, userOrgId);
+    const { data: company, error } = await updateQuery.select().single();
 
     if (error) throw error;
 
@@ -279,15 +302,19 @@ router.delete('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manage
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { id } = req.params;
 
-    //Check if company exists
-    const { data: existingCompany, error: fetchError } = await supabase
+    //Check if company exists and belongs to user's organization
+    let companyCheckQuery = supabase
       .from('companies')
       .select('id')
       .eq('id', id)
-      .eq('is_test', isTest)
-      .single();
+      .eq('is_test', isTest);
+    
+    companyCheckQuery = addOrganizationFilter(companyCheckQuery, userRole, userOrgId);
+    const { data: existingCompany, error: fetchError } = await companyCheckQuery.single();
 
     if (fetchError || !existingCompany) {
       return res.status(404).json({
@@ -296,10 +323,13 @@ router.delete('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manage
       });
     }
 
-    const { error } = await supabase
+    let deleteQuery = supabase
       .from('companies')
       .delete()
       .eq('id', id);
+    
+    deleteQuery = addOrganizationFilter(deleteQuery, userRole, userOrgId);
+    const { error } = await deleteQuery;
 
     if (error) throw error;
 
@@ -321,13 +351,18 @@ router.get('/:id/contacts', authenticateUser, async (req: Request, res: Response
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { id } = req.params;
 
-    const { data: contacts, error } = await supabase
+    let contactsQuery = supabase
       .from('contacts')
       .select('*')
       .eq('company_id', id)
-      .eq('is_test', isTest)
+      .eq('is_test', isTest);
+    
+    contactsQuery = addOrganizationFilter(contactsQuery, userRole, userOrgId);
+    const { data: contacts, error } = await contactsQuery
       .order('is_primary', { ascending: false })
       .order('full_name', { ascending: true });
 
@@ -352,7 +387,34 @@ router.post('/:id/contacts', authenticateUser, authorizeRoles(['Administrator', 
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
     const userId = req.user?.id;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
+    const organizationId = getUserOrganizationId(userRole, userOrgId);
     const { id: companyId } = req.params;
+
+    if (!organizationId) {
+      return res.status(400).json({
+        success: false,
+        error: 'User must be associated with an organization',
+      });
+    }
+
+    // Verify company belongs to user's organization
+    let companyCheckQuery = supabase
+      .from('companies')
+      .select('id')
+      .eq('id', companyId)
+      .eq('is_test', isTest);
+    
+    companyCheckQuery = addOrganizationFilter(companyCheckQuery, userRole, userOrgId);
+    const { data: company, error: companyError } = await companyCheckQuery.single();
+
+    if (companyError || !company) {
+      return res.status(404).json({
+        success: false,
+        error: 'Company not found',
+      });
+    }
 
     const {
       full_name,
@@ -373,11 +435,14 @@ router.post('/:id/contacts', authenticateUser, authorizeRoles(['Administrator', 
 
     //If setting as primary, unset other primary contacts
     if (is_primary) {
-      await supabase
+      let unsetPrimaryQuery = supabase
         .from('contacts')
         .update({ is_primary: false })
         .eq('company_id', companyId)
         .eq('is_test', isTest);
+      
+      unsetPrimaryQuery = addOrganizationFilter(unsetPrimaryQuery, userRole, userOrgId);
+      await unsetPrimaryQuery;
     }
 
     const { data: contact, error } = await supabase
@@ -391,6 +456,7 @@ router.post('/:id/contacts', authenticateUser, authorizeRoles(['Administrator', 
         email,
         is_primary,
         is_active,
+        organization_id: organizationId,
         is_test: isTest,
         created_by: userId,
         updated_by: userId,
@@ -419,16 +485,20 @@ router.patch('/:id/contacts/:contactId', authenticateUser, authorizeRoles(['Admi
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
     const userId = req.user?.id;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { id: companyId, contactId } = req.params;
 
-    //Check if contact exists
-    const { data: existingContact, error: fetchError } = await supabase
+    //Check if contact exists and belongs to user's organization
+    let contactCheckQuery = supabase
       .from('contacts')
       .select('id, company_id')
       .eq('id', contactId)
       .eq('company_id', companyId)
-      .eq('is_test', isTest)
-      .single();
+      .eq('is_test', isTest);
+    
+    contactCheckQuery = addOrganizationFilter(contactCheckQuery, userRole, userOrgId);
+    const { data: existingContact, error: fetchError } = await contactCheckQuery.single();
 
     if (fetchError || !existingContact) {
       return res.status(404).json({
@@ -439,12 +509,15 @@ router.patch('/:id/contacts/:contactId', authenticateUser, authorizeRoles(['Admi
 
     //If setting as primary, unset other primary contacts
     if (req.body.is_primary === true) {
-      await supabase
+      let unsetPrimaryQuery = supabase
         .from('contacts')
         .update({ is_primary: false })
         .eq('company_id', companyId)
         .eq('is_test', isTest)
         .neq('id', contactId);
+      
+      unsetPrimaryQuery = addOrganizationFilter(unsetPrimaryQuery, userRole, userOrgId);
+      await unsetPrimaryQuery;
     }
 
     const updateData: any = {
@@ -460,12 +533,13 @@ router.patch('/:id/contacts/:contactId', authenticateUser, authorizeRoles(['Admi
     if (req.body.is_primary !== undefined) updateData.is_primary = req.body.is_primary;
     if (req.body.is_active !== undefined) updateData.is_active = req.body.is_active;
 
-    const { data: contact, error } = await supabase
+    let updateQuery = supabase
       .from('contacts')
       .update(updateData)
-      .eq('id', contactId)
-      .select()
-      .single();
+      .eq('id', contactId);
+    
+    updateQuery = addOrganizationFilter(updateQuery, userRole, userOrgId);
+    const { data: contact, error } = await updateQuery.select().single();
 
     if (error) throw error;
 
@@ -487,16 +561,20 @@ router.delete('/:id/contacts/:contactId', authenticateUser, authorizeRoles(['Adm
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { id: companyId, contactId } = req.params;
 
-    //Check if contact exists
-    const { data: existingContact, error: fetchError } = await supabase
+    //Check if contact exists and belongs to user's organization
+    let contactCheckQuery = supabase
       .from('contacts')
       .select('id')
       .eq('id', contactId)
       .eq('company_id', companyId)
-      .eq('is_test', isTest)
-      .single();
+      .eq('is_test', isTest);
+    
+    contactCheckQuery = addOrganizationFilter(contactCheckQuery, userRole, userOrgId);
+    const { data: existingContact, error: fetchError } = await contactCheckQuery.single();
 
     if (fetchError || !existingContact) {
       return res.status(404).json({
@@ -505,10 +583,13 @@ router.delete('/:id/contacts/:contactId', authenticateUser, authorizeRoles(['Adm
       });
     }
 
-    const { error } = await supabase
+    let deleteQuery = supabase
       .from('contacts')
       .delete()
       .eq('id', contactId);
+    
+    deleteQuery = addOrganizationFilter(deleteQuery, userRole, userOrgId);
+    const { error } = await deleteQuery;
 
     if (error) throw error;
 

@@ -129,6 +129,8 @@ router.patch('/bales/:id/status', authenticateUser, async (req: Request, res: Re
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { id } = req.params;
     const { status } = req.body;
     const userId = req.user?.id;
@@ -149,13 +151,15 @@ router.patch('/bales/:id/status', authenticateUser, async (req: Request, res: Re
       });
     }
 
-    //Check if bale exists and belongs to test mode
-    const { data: bale, error: fetchError } = await supabase
+    //Check if bale exists and belongs to user's organization
+    let baleCheckQuery = supabase
       .from('bales')
       .select('id, status')
       .eq('id', id)
-      .eq('is_test', isTest)
-      .single();
+      .eq('is_test', isTest);
+    
+    baleCheckQuery = addOrganizationFilter(baleCheckQuery, userRole, userOrgId);
+    const { data: bale, error: fetchError } = await baleCheckQuery.single();
 
     if (fetchError || !bale) {
       return res.status(404).json({
@@ -165,16 +169,17 @@ router.patch('/bales/:id/status', authenticateUser, async (req: Request, res: Re
     }
 
     //Update status
-    const { data: updatedBale, error: updateError } = await supabase
+    let updateQuery = supabase
       .from('bales')
       .update({
         status,
         updated_by: userId,
         updated_at: new Date().toISOString(),
       })
-      .eq('id', id)
-      .select()
-      .single();
+      .eq('id', id);
+    
+    updateQuery = addOrganizationFilter(updateQuery, userRole, userOrgId);
+    const { data: updatedBale, error: updateError } = await updateQuery.select().single();
 
     if (updateError) throw updateError;
 

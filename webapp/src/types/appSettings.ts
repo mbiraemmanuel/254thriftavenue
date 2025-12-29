@@ -13,6 +13,7 @@ export interface AppSettings {
   default_supply_currency: CurrencyCode;
   default_sales_currency: CurrencyCode;
   invoice_footer_text?: string | null;
+  organization_name?: string | null;
   created_by?: string | null;
   created_at?: string;
   updated_by?: string | null;

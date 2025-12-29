@@ -119,10 +119,12 @@ router.get('/:id', authenticateUser, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { id } = req.params;
 
     //Get shipment
-    const { data: shipment, error: shipmentError } = await supabase
+    let shipmentQuery = supabase
       .from('shipments')
       .select(`
         *,
@@ -131,8 +133,10 @@ router.get('/:id', authenticateUser, async (req: Request, res: Response) => {
         deals(deal_number, title)
       `)
       .eq('id', id)
-      .eq('is_test', isTest)
-      .single();
+      .eq('is_test', isTest);
+    
+    shipmentQuery = addOrganizationFilter(shipmentQuery, userRole, userOrgId);
+    const { data: shipment, error: shipmentError } = await shipmentQuery.single();
 
     if (shipmentError) throw shipmentError;
     if (!shipment) {
@@ -143,7 +147,7 @@ router.get('/:id', authenticateUser, async (req: Request, res: Response) => {
     }
 
     //Get shipment lines
-    const { data: shipmentLines, error: linesError } = await supabase
+    let shipmentLinesQuery = supabase
       .from('shipment_lines')
       .select(`
         *,
@@ -152,7 +156,10 @@ router.get('/:id', authenticateUser, async (req: Request, res: Response) => {
         deal_lines(id, quantity, unit_price_amount, unit_price_currency)
       `)
       .eq('shipment_id', id)
-      .eq('is_test', isTest)
+      .eq('is_test', isTest);
+    
+    shipmentLinesQuery = addOrganizationFilter(shipmentLinesQuery, userRole, userOrgId);
+    const { data: shipmentLines, error: linesError } = await shipmentLinesQuery
       .order('created_at', { ascending: true });
 
     if (linesError) throw linesError;
@@ -179,6 +186,16 @@ router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager', '
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
     const userId = req.user?.id;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
+    const organizationId = getUserOrganizationId(userRole, userOrgId);
+
+    if (!organizationId) {
+      return res.status(400).json({
+        success: false,
+        error: 'User must be associated with an organization',
+      });
+    }
 
     const {
       deal_id,
@@ -217,6 +234,7 @@ router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager', '
         arrival_date,
         reference_code,
         notes,
+        organization_id: organizationId,
         is_test: isTest,
         created_by: userId,
         updated_by: userId,
@@ -245,15 +263,19 @@ router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
     const userId = req.user?.id;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { id } = req.params;
 
-    //Check if shipment exists
-    const { data: existingShipment, error: fetchError } = await supabase
+    //Check if shipment exists and belongs to user's organization
+    let shipmentCheckQuery = supabase
       .from('shipments')
       .select('id, status, direction')
       .eq('id', id)
-      .eq('is_test', isTest)
-      .single();
+      .eq('is_test', isTest);
+    
+    shipmentCheckQuery = addOrganizationFilter(shipmentCheckQuery, userRole, userOrgId);
+    const { data: existingShipment, error: fetchError } = await shipmentCheckQuery.single();
 
     if (fetchError || !existingShipment) {
       return res.status(404).json({
@@ -321,12 +343,13 @@ router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager
       }
     }
 
-    const { data: shipment, error } = await supabase
+    let updateQuery = supabase
       .from('shipments')
       .update(updateData)
-      .eq('id', id)
-      .select()
-      .single();
+      .eq('id', id);
+    
+    updateQuery = addOrganizationFilter(updateQuery, userRole, userOrgId);
+    const { data: shipment, error } = await updateQuery.select().single();
 
     if (error) throw error;
 
@@ -348,15 +371,19 @@ router.delete('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manage
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { id } = req.params;
 
-    //Check if shipment exists
-    const { data: existingShipment, error: fetchError } = await supabase
+    //Check if shipment exists and belongs to user's organization
+    let shipmentCheckQuery = supabase
       .from('shipments')
       .select('id')
       .eq('id', id)
-      .eq('is_test', isTest)
-      .single();
+      .eq('is_test', isTest);
+    
+    shipmentCheckQuery = addOrganizationFilter(shipmentCheckQuery, userRole, userOrgId);
+    const { data: existingShipment, error: fetchError } = await shipmentCheckQuery.single();
 
     if (fetchError || !existingShipment) {
       return res.status(404).json({
@@ -365,10 +392,13 @@ router.delete('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manage
       });
     }
 
-    const { error } = await supabase
+    let deleteQuery = supabase
       .from('shipments')
       .delete()
       .eq('id', id);
+    
+    deleteQuery = addOrganizationFilter(deleteQuery, userRole, userOrgId);
+    const { error } = await deleteQuery;
 
     if (error) throw error;
 
@@ -391,7 +421,17 @@ router.post('/:id/lines', authenticateUser, authorizeRoles(['Administrator', 'Ma
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
     const userId = req.user?.id;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
+    const organizationId = getUserOrganizationId(userRole, userOrgId);
     const { id: shipmentId } = req.params;
+
+    if (!organizationId) {
+      return res.status(400).json({
+        success: false,
+        error: 'User must be associated with an organization',
+      });
+    }
 
     const {
       deal_line_id,
@@ -407,13 +447,15 @@ router.post('/:id/lines', authenticateUser, authorizeRoles(['Administrator', 'Ma
       });
     }
 
-    //Check if shipment exists
-    const { data: shipment, error: shipmentError } = await supabase
+    //Check if shipment exists and belongs to user's organization
+    let shipmentQuery = supabase
       .from('shipments')
       .select('id')
       .eq('id', shipmentId)
-      .eq('is_test', isTest)
-      .single();
+      .eq('is_test', isTest);
+    
+    shipmentQuery = addOrganizationFilter(shipmentQuery, userRole, userOrgId);
+    const { data: shipment, error: shipmentError } = await shipmentQuery.single();
 
     if (shipmentError || !shipment) {
       return res.status(404).json({
@@ -430,6 +472,7 @@ router.post('/:id/lines', authenticateUser, authorizeRoles(['Administrator', 'Ma
         sku_id,
         bale_id,
         quantity: Number(quantity),
+        organization_id: organizationId,
         is_test: isTest,
         created_by: userId,
         updated_by: userId,
@@ -458,16 +501,20 @@ router.patch('/:id/lines/:lineId', authenticateUser, authorizeRoles(['Administra
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
     const userId = req.user?.id;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { id: shipmentId, lineId } = req.params;
 
-    //Check if shipment line exists
-    const { data: existingLine, error: fetchError } = await supabase
+    //Check if shipment line exists and belongs to user's organization
+    let lineCheckQuery = supabase
       .from('shipment_lines')
       .select('id, shipment_id')
       .eq('id', lineId)
       .eq('shipment_id', shipmentId)
-      .eq('is_test', isTest)
-      .single();
+      .eq('is_test', isTest);
+    
+    lineCheckQuery = addOrganizationFilter(lineCheckQuery, userRole, userOrgId);
+    const { data: existingLine, error: fetchError } = await lineCheckQuery.single();
 
     if (fetchError || !existingLine) {
       return res.status(404).json({
@@ -486,12 +533,13 @@ router.patch('/:id/lines/:lineId', authenticateUser, authorizeRoles(['Administra
     if (req.body.bale_id !== undefined) updateData.bale_id = req.body.bale_id;
     if (req.body.quantity !== undefined) updateData.quantity = Number(req.body.quantity);
 
-    const { data: shipmentLine, error } = await supabase
+    let updateQuery = supabase
       .from('shipment_lines')
       .update(updateData)
-      .eq('id', lineId)
-      .select()
-      .single();
+      .eq('id', lineId);
+    
+    updateQuery = addOrganizationFilter(updateQuery, userRole, userOrgId);
+    const { data: shipmentLine, error } = await updateQuery.select().single();
 
     if (error) throw error;
 
@@ -513,16 +561,20 @@ router.delete('/:id/lines/:lineId', authenticateUser, authorizeRoles(['Administr
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { id: shipmentId, lineId } = req.params;
 
-    //Check if shipment line exists
-    const { data: existingLine, error: fetchError } = await supabase
+    //Check if shipment line exists and belongs to user's organization
+    let lineCheckQuery = supabase
       .from('shipment_lines')
       .select('id')
       .eq('id', lineId)
       .eq('shipment_id', shipmentId)
-      .eq('is_test', isTest)
-      .single();
+      .eq('is_test', isTest);
+    
+    lineCheckQuery = addOrganizationFilter(lineCheckQuery, userRole, userOrgId);
+    const { data: existingLine, error: fetchError } = await lineCheckQuery.single();
 
     if (fetchError || !existingLine) {
       return res.status(404).json({
@@ -531,10 +583,13 @@ router.delete('/:id/lines/:lineId', authenticateUser, authorizeRoles(['Administr
       });
     }
 
-    const { error } = await supabase
+    let deleteQuery = supabase
       .from('shipment_lines')
       .delete()
       .eq('id', lineId);
+    
+    deleteQuery = addOrganizationFilter(deleteQuery, userRole, userOrgId);
+    const { error } = await deleteQuery;
 
     if (error) throw error;
 

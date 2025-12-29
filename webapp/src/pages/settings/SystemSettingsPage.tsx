@@ -50,8 +50,12 @@ const SystemSettingsPage: React.FC = () => {
       const response = await apiClient.get('/api/app-settings');
       const data = response.data.data;
       setSettings(data);
+      
+      // Default brand_name to organization name if not set
+      const defaultBrandName = data.brand_name || profile?.organization?.name || '';
+      
       setFormData({
-        brand_name: data.brand_name || '',
+        brand_name: defaultBrandName,
         primary_color: data.primary_color || '#000000',
         secondary_color: data.secondary_color || '#FFFFFF',
         logo_url: data.logo_url || null,
@@ -122,9 +126,27 @@ const SystemSettingsPage: React.FC = () => {
 
       <Paper sx={{ p: 3 }}>
         <Grid container spacing={3}>
-          {/* Branding Section */}
+          {/* Organization Info Section */}
           <Grid item xs={12}>
             <Typography variant="h6" gutterBottom>
+              Organization Information
+            </Typography>
+            <Divider sx={{ mb: 2 }} />
+          </Grid>
+
+          <Grid item xs={12} md={6}>
+            <TextField
+              fullWidth
+              label="Organization Name"
+              value={settings?.organization_name || profile?.organization?.name || 'N/A'}
+              disabled
+              helperText="Organization name from your profile"
+            />
+          </Grid>
+
+          {/* Branding Section */}
+          <Grid item xs={12}>
+            <Typography variant="h6" gutterBottom sx={{ mt: 2 }}>
               Branding
             </Typography>
             <Divider sx={{ mb: 2 }} />
@@ -136,6 +158,7 @@ const SystemSettingsPage: React.FC = () => {
               label="Brand Name"
               value={formData.brand_name || ''}
               onChange={(e) => handleChange('brand_name', e.target.value)}
+              helperText={`Defaults to organization name (${profile?.organization?.name || 'N/A'}) if not set`}
               required
             />
           </Grid>

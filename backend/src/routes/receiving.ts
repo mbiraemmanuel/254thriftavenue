@@ -3,7 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
 import path from 'path';
 import { authenticateUser } from '../middleware/auth';
-import { addOrganizationFilter } from '../utils/organizationFilter';
+import { addOrganizationFilter, getUserOrganizationId } from '../utils/organizationFilter';
 
 // Load environment variables
 const envPath = path.resolve(__dirname, '../../.env');
@@ -68,6 +68,9 @@ router.get('/container/:id', authenticateUser, async (req: Request, res: Respons
       .select('*')
       .eq('container_id', containerId)
       .eq('is_test', isTest);
+    
+    balesQuery = addOrganizationFilter(balesQuery, userRole, userOrgId);
+    const { data: bales, error: balesError } = await balesQuery;
 
     if (balesError) throw balesError;
 
@@ -119,7 +122,19 @@ router.post('/scan', authenticateUser, async (req: Request, res: Response) => {
     const supabase = getSupabaseClient();
     const userId = req.user!.id;
     const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
+    const organizationId = getUserOrganizationId(userRole, userOrgId);
     const { bale_code, container_id, warehouse_id } = req.body;
+
+    if (!organizationId) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          message: 'User must be associated with an organization',
+        },
+      });
+    }
 
     if (!bale_code) {
       return res.status(400).json({
@@ -139,13 +154,15 @@ router.post('/scan', authenticateUser, async (req: Request, res: Response) => {
       });
     }
 
-    // Find the bale by bale_code
-    const { data: bale, error: baleError } = await supabase
+    // Find the bale by bale_code - verify it belongs to user's organization
+    let baleQuery = supabase
       .from('bales')
       .select('*')
       .eq('bale_code', bale_code)
-      .eq('is_test', isTest)
-      .single();
+      .eq('is_test', isTest);
+    
+    baleQuery = addOrganizationFilter(baleQuery, userRole, userOrgId);
+    const { data: bale, error: baleError } = await baleQuery.single();
 
     if (baleError || !bale) {
       return res.status(404).json({
@@ -178,8 +195,8 @@ router.post('/scan', authenticateUser, async (req: Request, res: Response) => {
       });
     }
 
-    // Update bale status and warehouse
-    const { data: updatedBale, error: updateError } = await supabase
+    // Update bale status and warehouse - verify it belongs to user's organization
+    let updateBaleQuery = supabase
       .from('bales')
       .update({
         status: 'in_stock',
@@ -187,9 +204,10 @@ router.post('/scan', authenticateUser, async (req: Request, res: Response) => {
         updated_by: userId,
         updated_at: new Date().toISOString(),
       })
-      .eq('id', bale.id)
-      .select()
-      .single();
+      .eq('id', bale.id);
+    
+    updateBaleQuery = addOrganizationFilter(updateBaleQuery, userRole, userOrgId);
+    const { data: updatedBale, error: updateError } = await updateBaleQuery.select().single();
 
     if (updateError) throw updateError;
 
@@ -204,6 +222,7 @@ router.post('/scan', authenticateUser, async (req: Request, res: Response) => {
         movement_reason: 'receiving',
         quantity: 1,
         movement_date: new Date().toISOString(),
+        organization_id: organizationId,
         is_test: isTest,
         created_by: userId,
         updated_by: userId,
@@ -216,15 +235,17 @@ router.post('/scan', authenticateUser, async (req: Request, res: Response) => {
 
     // Update actual_bale_count in container_sku_lots if lot_id exists
     if (bale.lot_id) {
-      const { data: lot, error: lotError } = await supabase
+      let lotQuery = supabase
         .from('container_sku_lots')
         .select('actual_bale_count')
-        .eq('id', bale.lot_id)
-        .single();
+        .eq('id', bale.lot_id);
+      
+      lotQuery = addOrganizationFilter(lotQuery, userRole, userOrgId);
+      const { data: lot, error: lotError } = await lotQuery.single();
 
       if (!lotError && lot) {
         const newCount = (lot.actual_bale_count || 0) + 1;
-        await supabase
+        let updateLotQuery = supabase
           .from('container_sku_lots')
           .update({
             actual_bale_count: newCount,
@@ -232,6 +253,9 @@ router.post('/scan', authenticateUser, async (req: Request, res: Response) => {
             updated_at: new Date().toISOString(),
           })
           .eq('id', bale.lot_id);
+        
+        updateLotQuery = addOrganizationFilter(updateLotQuery, userRole, userOrgId);
+        await updateLotQuery;
       }
     }
 

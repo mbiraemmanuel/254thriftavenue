@@ -122,7 +122,8 @@ const UsersPage: React.FC = () => {
 
   const loadOrganizations = async () => {
     try {
-      if (profile?.role === 'Super Administrator') {
+      // Load organizations for both Super Administrators (editable) and Administrators (read-only display)
+      if (profile?.role === 'Super Administrator' || profile?.role === 'Administrator') {
         const response = await apiClient.get('/api/organizations');
         setOrganizations(response.data.data || []);
       }
@@ -543,27 +544,8 @@ const UsersPage: React.FC = () => {
                   />
                 </Grid>
 
-                <Grid item xs={12} md={6}>
-                  <FormControl fullWidth>
-                    <InputLabel>Role</InputLabel>
-                    <Select
-                      value={editFormData.role}
-                      label="Role"
-                      onChange={(e) => handleEditChange('role', e.target.value as UserRole)}
-                    >
-                      {roles.map((role) => (
-                        <MenuItem key={role} value={role}>
-                          {role}
-                        </MenuItem>
-                      ))}
-                    </Select>
-                    <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5 }}>
-                      User's access level and permissions
-                    </Typography>
-                  </FormControl>
-                </Grid>
-
-                {profile?.role === 'Super Administrator' && (
+                {/* Organization field - editable for Super Administrators, read-only for Administrators */}
+                {profile?.role === 'Super Administrator' ? (
                   <Grid item xs={12} md={6}>
                     <FormControl fullWidth>
                       <InputLabel>Organization</InputLabel>
@@ -584,7 +566,41 @@ const UsersPage: React.FC = () => {
                       </Typography>
                     </FormControl>
                   </Grid>
+                ) : (
+                  <Grid item xs={12} md={6}>
+                    <TextField
+                      fullWidth
+                      label="Organization"
+                      value={
+                        (editingUser as any).organization
+                          ? `${(editingUser as any).organization.name} (${(editingUser as any).organization.code})`
+                          : editingUser.organization_id || 'N/A'
+                      }
+                      disabled
+                      helperText="User's organization assignment"
+                    />
+                  </Grid>
                 )}
+
+                <Grid item xs={12} md={6}>
+                  <FormControl fullWidth>
+                    <InputLabel>Role</InputLabel>
+                    <Select
+                      value={editFormData.role}
+                      label="Role"
+                      onChange={(e) => handleEditChange('role', e.target.value as UserRole)}
+                    >
+                      {roles.map((role) => (
+                        <MenuItem key={role} value={role}>
+                          {role}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                    <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5 }}>
+                      User's access level and permissions
+                    </Typography>
+                  </FormControl>
+                </Grid>
 
                 {/* Preferences Section */}
                 <Grid item xs={12}>

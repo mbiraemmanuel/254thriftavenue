@@ -3,8 +3,6 @@
   package.json
   .env
   .gitignore
-  /archive
-    (previous Next.js implementation for reference)
   /backend
     package.json
     tsconfig.json

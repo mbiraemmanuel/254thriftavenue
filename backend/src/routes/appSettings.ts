@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
 import path from 'path';
 import { authenticateUser, authorizeRoles } from '../middleware/auth';
+import { addOrganizationFilter, getUserOrganizationId } from '../utils/organizationFilter';
 
 // Load environment variables
 const envPath = path.resolve(__dirname, '../../.env');
@@ -28,26 +29,44 @@ const getSupabaseClient = () => {
 
 const router = Router();
 
-// Get app settings (single record - there should only be one)
+// Get app settings for user's organization
 router.get('/', authenticateUser, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
 
-    // Get the first (and should be only) app settings record
-    const { data, error } = await supabase
+    // Get app settings for user's organization
+    let query = supabase
       .from('app_settings')
-      .select('*')
-      .limit(1)
-      .single();
+      .select(`
+        *,
+        organization:organizations(id, name, code)
+      `);
+    
+    query = addOrganizationFilter(query, userRole, userOrgId);
+    const { data, error } = await query.single();
 
     if (error) {
-      // If no record exists, return default values
+      // If no record exists, get organization name for default brand_name
       if (error.code === 'PGRST116') {
+        let orgName = '254 Thrift Avenue';
+        if (userOrgId) {
+          const { data: org } = await supabase
+            .from('organizations')
+            .select('name')
+            .eq('id', userOrgId)
+            .single();
+          if (org) {
+            orgName = org.name;
+          }
+        }
+        
         return res.status(200).json({
           success: true,
           data: {
             id: null,
-            brand_name: '254 Thrift Avenue',
+            brand_name: orgName,
             primary_color: '#000000',
             secondary_color: '#FFFFFF',
             logo_url: null,
@@ -55,15 +74,22 @@ router.get('/', authenticateUser, async (req: Request, res: Response) => {
             default_supply_currency: 'USD',
             default_sales_currency: 'KES',
             invoice_footer_text: null,
+            organization_name: orgName,
           },
         });
       }
       throw error;
     }
 
+    // Include organization name in response
+    const responseData = {
+      ...data,
+      organization_name: data.organization?.name || null,
+    };
+
     res.status(200).json({
       success: true,
-      data,
+      data: responseData,
     });
   } catch (error: any) {
     console.error('Error fetching app settings:', error);
@@ -81,6 +107,9 @@ router.put('/', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'S
   try {
     const supabase = getSupabaseClient();
     const userId = req.user!.id;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
+    const organizationId = getUserOrganizationId(userRole, userOrgId);
     const {
       brand_name,
       primary_color,
@@ -92,47 +121,94 @@ router.put('/', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'S
       invoice_footer_text,
     } = req.body;
 
-    // Validate currency codes
-    const validCurrencies = ['USD', 'KES', 'CNY'];
-    if (default_reporting_currency && !validCurrencies.includes(default_reporting_currency)) {
+    if (!organizationId) {
       return res.status(400).json({
         success: false,
         error: {
-          message: 'default_reporting_currency must be one of: USD, KES, CNY',
-        },
-      });
-    }
-    if (default_supply_currency && !validCurrencies.includes(default_supply_currency)) {
-      return res.status(400).json({
-        success: false,
-        error: {
-          message: 'default_supply_currency must be one of: USD, KES, CNY',
-        },
-      });
-    }
-    if (default_sales_currency && !validCurrencies.includes(default_sales_currency)) {
-      return res.status(400).json({
-        success: false,
-        error: {
-          message: 'default_sales_currency must be one of: USD, KES, CNY',
+          message: 'User must be associated with an organization',
         },
       });
     }
 
-    // Check if settings exist
-    const { data: existing, error: fetchError } = await supabase
+    // Fetch valid currency codes from database
+    const { data: currencies, error: currenciesError } = await supabase
+      .from('currencies')
+      .select('code')
+      .order('code', { ascending: true });
+
+    if (currenciesError) {
+      console.error('Error fetching currencies for validation:', currenciesError);
+      return res.status(500).json({
+        success: false,
+        error: {
+          message: 'Failed to validate currency codes',
+        },
+      });
+    }
+
+    const validCurrencyCodes = (currencies || []).map((c: any) => c.code);
+    
+    // Validate currency codes against database
+    if (default_reporting_currency && !validCurrencyCodes.includes(default_reporting_currency)) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          message: `default_reporting_currency must be one of: ${validCurrencyCodes.join(', ')}`,
+        },
+      });
+    }
+    if (default_supply_currency && !validCurrencyCodes.includes(default_supply_currency)) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          message: `default_supply_currency must be one of: ${validCurrencyCodes.join(', ')}`,
+        },
+      });
+    }
+    if (default_sales_currency && !validCurrencyCodes.includes(default_sales_currency)) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          message: `default_sales_currency must be one of: ${validCurrencyCodes.join(', ')}`,
+        },
+      });
+    }
+
+    // Check if settings exist for this organization
+    let settingsQuery = supabase
       .from('app_settings')
       .select('id')
-      .limit(1)
-      .single();
+      .eq('organization_id', organizationId);
+    
+    settingsQuery = addOrganizationFilter(settingsQuery, userRole, userOrgId);
+    const { data: existing, error: fetchError } = await settingsQuery.single();
+
+    // Get organization name for default brand_name if creating new record
+    let orgName: string | null = null;
+    if (fetchError && fetchError.code === 'PGRST116') {
+      const { data: org } = await supabase
+        .from('organizations')
+        .select('name')
+        .eq('id', organizationId)
+        .single();
+      if (org) {
+        orgName = org.name;
+      }
+    }
 
     const updateData: any = {
+      organization_id: organizationId,
       updated_by: userId,
       updated_at: new Date().toISOString(),
     };
 
     // Only include fields that are provided
-    if (brand_name !== undefined) updateData.brand_name = brand_name;
+    // If creating new record and brand_name not provided, default to organization name
+    if (brand_name !== undefined) {
+      updateData.brand_name = brand_name;
+    } else if (fetchError && fetchError.code === 'PGRST116' && orgName) {
+      updateData.brand_name = orgName;
+    }
     if (primary_color !== undefined) updateData.primary_color = primary_color;
     if (secondary_color !== undefined) updateData.secondary_color = secondary_color;
     if (logo_url !== undefined) updateData.logo_url = logo_url || null;
@@ -148,24 +224,39 @@ router.put('/', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'S
       const { data, error } = await supabase
         .from('app_settings')
         .insert(updateData)
-        .select()
+        .select(`
+          *,
+          organization:organizations(id, name, code)
+        `)
         .single();
       
       if (error) throw error;
-      result = data;
+      result = {
+        ...data,
+        organization_name: data.organization?.name || null,
+      };
     } else {
       // Update existing record
       if (fetchError) throw fetchError;
       
-      const { data, error } = await supabase
+      let updateQuery = supabase
         .from('app_settings')
         .update(updateData)
-        .eq('id', existing.id)
-        .select()
+        .eq('id', existing.id);
+      
+      updateQuery = addOrganizationFilter(updateQuery, userRole, userOrgId);
+      const { data, error } = await updateQuery
+        .select(`
+          *,
+          organization:organizations(id, name, code)
+        `)
         .single();
       
       if (error) throw error;
-      result = data;
+      result = {
+        ...data,
+        organization_name: data.organization?.name || null,
+      };
     }
 
     res.status(200).json({

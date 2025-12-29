@@ -105,7 +105,19 @@ router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager']),
   try {
     const supabase = getSupabaseClient();
     const userId = req.user!.id;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
+    const organizationId = getUserOrganizationId(userRole, userOrgId);
     const { name, code, location } = req.body;
+
+    if (!organizationId) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          message: 'User must be associated with an organization',
+        },
+      });
+    }
 
     if (!name || !code) {
       return res.status(400).json({
@@ -116,12 +128,14 @@ router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager']),
       });
     }
 
-    // Check if code already exists
-    const { data: existing } = await supabase
+    // Check if code already exists within the organization
+    let existingQuery = supabase
       .from('warehouses')
       .select('id')
-      .eq('code', code)
-      .single();
+      .eq('code', code);
+    
+    existingQuery = addOrganizationFilter(existingQuery, userRole, userOrgId);
+    const { data: existing } = await existingQuery.single();
 
     if (existing) {
       return res.status(400).json({
@@ -138,6 +152,7 @@ router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager']),
         name,
         code,
         location: location || null,
+        organization_id: organizationId,
         is_active: true,
         created_by: userId,
         updated_by: userId,
@@ -167,6 +182,8 @@ router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager
   try {
     const supabase = getSupabaseClient();
     const userId = req.user!.id;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { id } = req.params;
     const { name, code, location, is_active } = req.body;
 
@@ -180,14 +197,16 @@ router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager
     if (location !== undefined) updateData.location = location;
     if (is_active !== undefined) updateData.is_active = is_active;
 
-    // If code is being updated, check for duplicates
+    // If code is being updated, check for duplicates within organization
     if (code) {
-      const { data: existing } = await supabase
+      let existingQuery = supabase
         .from('warehouses')
         .select('id')
         .eq('code', code)
-        .neq('id', id)
-        .single();
+        .neq('id', id);
+      
+      existingQuery = addOrganizationFilter(existingQuery, userRole, userOrgId);
+      const { data: existing } = await existingQuery.single();
 
       if (existing) {
         return res.status(400).json({
@@ -199,12 +218,13 @@ router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager
       }
     }
 
-    const { data, error } = await supabase
+    let updateQuery = supabase
       .from('warehouses')
       .update(updateData)
-      .eq('id', id)
-      .select()
-      .single();
+      .eq('id', id);
+    
+    updateQuery = addOrganizationFilter(updateQuery, userRole, userOrgId);
+    const { data, error } = await updateQuery.select().single();
 
     if (error) throw error;
 
@@ -228,19 +248,40 @@ router.delete('/:id', authenticateUser, authorizeRoles(['Administrator']), async
   try {
     const supabase = getSupabaseClient();
     const userId = req.user!.id;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { id } = req.params;
 
+    //Check if warehouse exists and belongs to user's organization
+    let warehouseCheckQuery = supabase
+      .from('warehouses')
+      .select('id')
+      .eq('id', id);
+    
+    warehouseCheckQuery = addOrganizationFilter(warehouseCheckQuery, userRole, userOrgId);
+    const { data: existingWarehouse, error: fetchError } = await warehouseCheckQuery.single();
+
+    if (fetchError || !existingWarehouse) {
+      return res.status(404).json({
+        success: false,
+        error: {
+          message: 'Warehouse not found',
+        },
+      });
+    }
+
     // Soft delete by setting is_active to false
-    const { data, error } = await supabase
+    let updateQuery = supabase
       .from('warehouses')
       .update({
         is_active: false,
         updated_by: userId,
         updated_at: new Date().toISOString(),
       })
-      .eq('id', id)
-      .select()
-      .single();
+      .eq('id', id);
+    
+    updateQuery = addOrganizationFilter(updateQuery, userRole, userOrgId);
+    const { data, error } = await updateQuery.select().single();
 
     if (error) throw error;
 

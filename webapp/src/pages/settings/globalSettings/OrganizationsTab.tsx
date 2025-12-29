@@ -44,6 +44,7 @@ const OrganizationsTab: React.FC = () => {
     name: '',
     code: '',
     is_active: true,
+    brand_name: '',
   });
 
   useEffect(() => {
@@ -72,6 +73,7 @@ const OrganizationsTab: React.FC = () => {
         name: org.name,
         code: org.code,
         is_active: org.is_active,
+        brand_name: org.brand_name || org.name,
       });
     } else {
       setEditingOrg(null);
@@ -79,6 +81,7 @@ const OrganizationsTab: React.FC = () => {
         name: '',
         code: '',
         is_active: true,
+        brand_name: '',
       });
     }
     setDialogOpen(true);
@@ -91,6 +94,7 @@ const OrganizationsTab: React.FC = () => {
       name: '',
       code: '',
       is_active: true,
+      brand_name: '',
     });
   };
 
@@ -109,6 +113,9 @@ const OrganizationsTab: React.FC = () => {
         if (formData.name !== editingOrg.name) updateData.name = formData.name;
         if (formData.code !== editingOrg.code) updateData.code = formData.code;
         if (formData.is_active !== editingOrg.is_active) updateData.is_active = formData.is_active;
+        if (formData.brand_name !== (editingOrg.brand_name || editingOrg.name)) {
+          updateData.brand_name = formData.brand_name || formData.name;
+        }
 
         if (Object.keys(updateData).length === 0) {
           toast('No changes to save', { icon: 'ℹ️' });
@@ -124,6 +131,7 @@ const OrganizationsTab: React.FC = () => {
           name: formData.name,
           code: formData.code,
           is_active: formData.is_active,
+          brand_name: formData.brand_name || formData.name,
         };
 
         await apiClient.post('/api/organizations', createData);
@@ -185,6 +193,7 @@ const OrganizationsTab: React.FC = () => {
               <TableRow>
                 <TableCell><strong>Name</strong></TableCell>
                 <TableCell><strong>Code</strong></TableCell>
+                <TableCell><strong>Brand Name</strong></TableCell>
                 <TableCell><strong>Status</strong></TableCell>
                 <TableCell><strong>Actions</strong></TableCell>
               </TableRow>
@@ -192,7 +201,7 @@ const OrganizationsTab: React.FC = () => {
             <TableBody>
               {organizations.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={4} align="center">
+                  <TableCell colSpan={5} align="center">
                     <Typography variant="body2" color="text.secondary">
                       No organizations found
                     </Typography>
@@ -208,6 +217,11 @@ const OrganizationsTab: React.FC = () => {
                     </TableCell>
                     <TableCell>
                       <Chip label={org.code} size="small" variant="outlined" />
+                    </TableCell>
+                    <TableCell>
+                      <Typography variant="body2">
+                        {org.brand_name || org.name}
+                      </Typography>
                     </TableCell>
                     <TableCell>
                       <Chip
@@ -276,6 +290,16 @@ const OrganizationsTab: React.FC = () => {
                   required
                   helperText="Unique code identifier (e.g., DEFAULT, ORG001)"
                   inputProps={{ style: { textTransform: 'uppercase' } }}
+                />
+              </Grid>
+              <Grid item xs={12}>
+                <TextField
+                  fullWidth
+                  label="Brand Name"
+                  value={formData.brand_name}
+                  onChange={(e) => setFormData({ ...formData, brand_name: e.target.value })}
+                  helperText="Brand name for this organization (defaults to organization name if not set). Can be changed in System Settings."
+                  placeholder={formData.name || 'Organization name'}
                 />
               </Grid>
               <Grid item xs={12}>

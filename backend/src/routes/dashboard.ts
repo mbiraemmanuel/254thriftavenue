@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
 import path from 'path';
 import { authenticateUser } from '../middleware/auth';
+import { addOrganizationFilter } from '../utils/organizationFilter';
 
 //Load environment variables
 const envPath = path.resolve(__dirname, '../../.env');
@@ -48,19 +49,13 @@ router.get('/stats', authenticateUser, async (req: Request, res: Response) => {
       });
     }
 
-    // Build organization filter - super admins see all, others see only their org
-    const orgFilter = userRole === 'Super Administrator' ? {} : { organization_id: userOrgId };
-
     //Get containers count by status
     let containersQuery = supabase
       .from('containers')
       .select('status')
       .eq('is_test', isTest);
     
-    if (userRole !== 'Super Administrator' && userOrgId) {
-      containersQuery = containersQuery.eq('organization_id', userOrgId);
-    }
-    
+    containersQuery = addOrganizationFilter(containersQuery, userRole, userOrgId);
     const { data: containers, error: containersError } = await containersQuery;
 
     if (containersError) {
@@ -82,10 +77,7 @@ router.get('/stats', authenticateUser, async (req: Request, res: Response) => {
       .eq('is_test', isTest)
       .eq('status', 'in_stock');
     
-    if (userRole !== 'Super Administrator' && userOrgId) {
-      balesQuery = balesQuery.eq('organization_id', userOrgId);
-    }
-    
+    balesQuery = addOrganizationFilter(balesQuery, userRole, userOrgId);
     const { count: balesInStock, error: balesError } = await balesQuery;
 
     if (balesError) {
@@ -106,10 +98,7 @@ router.get('/stats', authenticateUser, async (req: Request, res: Response) => {
       .order('order_date', { ascending: false })
       .limit(10);
     
-    if (userRole !== 'Super Administrator' && userOrgId) {
-      recentSalesQuery = recentSalesQuery.eq('organization_id', userOrgId);
-    }
-    
+    recentSalesQuery = addOrganizationFilter(recentSalesQuery, userRole, userOrgId);
     const { data: recentSales, error: salesError } = await recentSalesQuery;
 
     if (salesError) {
@@ -135,10 +124,7 @@ router.get('/stats', authenticateUser, async (req: Request, res: Response) => {
       .order('movement_date', { ascending: false })
       .limit(20);
     
-    if (userRole !== 'Super Administrator' && userOrgId) {
-      activityQuery = activityQuery.eq('organization_id', userOrgId);
-    }
-    
+    activityQuery = addOrganizationFilter(activityQuery, userRole, userOrgId);
     const { data: recentActivity, error: activityError } = await activityQuery;
 
     if (activityError) {
@@ -153,10 +139,7 @@ router.get('/stats', authenticateUser, async (req: Request, res: Response) => {
       .eq('is_test', isTest)
       .eq('status', 'finalized');
     
-    if (userRole !== 'Super Administrator' && userOrgId) {
-      allSalesQuery = allSalesQuery.eq('organization_id', userOrgId);
-    }
-    
+    allSalesQuery = addOrganizationFilter(allSalesQuery, userRole, userOrgId);
     const { data: allSales, error: allSalesError } = await allSalesQuery;
 
     if (allSalesError) {

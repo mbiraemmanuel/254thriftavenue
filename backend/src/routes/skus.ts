@@ -100,6 +100,18 @@ router.post('/', authenticateUser, async (req: Request, res: Response) => {
     const supabase = getSupabaseClient();
     const userId = req.user!.id;
     const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
+    const organizationId = getUserOrganizationId(userRole, userOrgId);
+
+    if (!organizationId) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          message: 'User must be associated with an organization',
+        },
+      });
+    }
 
     const skuData: CreateSKURequest = req.body;
 
@@ -117,6 +129,7 @@ router.post('/', authenticateUser, async (req: Request, res: Response) => {
       .from('skus')
       .insert({
         ...skuData,
+        organization_id: organizationId,
         created_by: userId,
         updated_by: userId,
       })
@@ -156,19 +169,22 @@ router.patch('/:id', authenticateUser, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const userId = req.user!.id;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { id } = req.params;
     const updateData: UpdateSKURequest = req.body;
 
-    const { data, error } = await supabase
+    let updateQuery = supabase
       .from('skus')
       .update({
         ...updateData,
         updated_by: userId,
         updated_at: new Date().toISOString(),
       })
-      .eq('id', id)
-      .select()
-      .single();
+      .eq('id', id);
+    
+    updateQuery = addOrganizationFilter(updateQuery, userRole, userOrgId);
+    const { data, error } = await updateQuery.select().single();
 
     if (error) throw error;
 
@@ -191,12 +207,35 @@ router.patch('/:id', authenticateUser, async (req: Request, res: Response) => {
 router.delete('/:id', authenticateUser, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { id } = req.params;
 
-    const { error } = await supabase
+    //Check if SKU exists and belongs to user's organization
+    let skuCheckQuery = supabase
+      .from('skus')
+      .select('id')
+      .eq('id', id);
+    
+    skuCheckQuery = addOrganizationFilter(skuCheckQuery, userRole, userOrgId);
+    const { data: existingSku, error: fetchError } = await skuCheckQuery.single();
+
+    if (fetchError || !existingSku) {
+      return res.status(404).json({
+        success: false,
+        error: {
+          message: 'SKU not found',
+        },
+      });
+    }
+
+    let deleteQuery = supabase
       .from('skus')
       .delete()
       .eq('id', id);
+    
+    deleteQuery = addOrganizationFilter(deleteQuery, userRole, userOrgId);
+    const { error } = await deleteQuery;
 
     if (error) throw error;
 

@@ -111,9 +111,11 @@ router.get('/:id', authenticateUser, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { id } = req.params;
 
-    const { data: bill, error } = await supabase
+    let billQuery = supabase
       .from('bills')
       .select(`
         *,
@@ -121,8 +123,10 @@ router.get('/:id', authenticateUser, async (req: Request, res: Response) => {
         shipments(shipment_number, direction, status)
       `)
       .eq('id', id)
-      .eq('is_test', isTest)
-      .single();
+      .eq('is_test', isTest);
+    
+    billQuery = addOrganizationFilter(billQuery, userRole, userOrgId);
+    const { data: bill, error } = await billQuery.single();
 
     if (error) throw error;
     if (!bill) {
@@ -151,6 +155,16 @@ router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager', '
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
     const userId = req.user?.id;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
+    const organizationId = getUserOrganizationId(userRole, userOrgId);
+
+    if (!organizationId) {
+      return res.status(400).json({
+        success: false,
+        error: 'User must be associated with an organization',
+      });
+    }
 
     const {
       company_id,
@@ -202,6 +216,7 @@ router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager', '
         amount_reporting_currency: amountReportingCurrency,
         status,
         notes,
+        organization_id: organizationId,
         is_test: isTest,
         created_by: userId,
         updated_by: userId,
@@ -230,15 +245,19 @@ router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
     const userId = req.user?.id;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { id } = req.params;
 
-    //Check if bill exists
-    const { data: existingBill, error: fetchError } = await supabase
+    //Check if bill exists and belongs to user's organization
+    let billCheckQuery = supabase
       .from('bills')
       .select('id, issue_date, currency_code, amount')
       .eq('id', id)
-      .eq('is_test', isTest)
-      .single();
+      .eq('is_test', isTest);
+    
+    billCheckQuery = addOrganizationFilter(billCheckQuery, userRole, userOrgId);
+    const { data: existingBill, error: fetchError } = await billCheckQuery.single();
 
     if (fetchError || !existingBill) {
       return res.status(404).json({
@@ -287,12 +306,13 @@ router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager
       }
     }
 
-    const { data: bill, error } = await supabase
+    let updateQuery = supabase
       .from('bills')
       .update(updateData)
-      .eq('id', id)
-      .select()
-      .single();
+      .eq('id', id);
+    
+    updateQuery = addOrganizationFilter(updateQuery, userRole, userOrgId);
+    const { data: bill, error } = await updateQuery.select().single();
 
     if (error) throw error;
 
@@ -314,15 +334,19 @@ router.delete('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manage
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { id } = req.params;
 
-    //Check if bill exists
-    const { data: existingBill, error: fetchError } = await supabase
+    //Check if bill exists and belongs to user's organization
+    let billCheckQuery = supabase
       .from('bills')
       .select('id')
       .eq('id', id)
-      .eq('is_test', isTest)
-      .single();
+      .eq('is_test', isTest);
+    
+    billCheckQuery = addOrganizationFilter(billCheckQuery, userRole, userOrgId);
+    const { data: existingBill, error: fetchError } = await billCheckQuery.single();
 
     if (fetchError || !existingBill) {
       return res.status(404).json({
@@ -331,10 +355,13 @@ router.delete('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manage
       });
     }
 
-    const { error } = await supabase
+    let deleteQuery = supabase
       .from('bills')
       .delete()
       .eq('id', id);
+    
+    deleteQuery = addOrganizationFilter(deleteQuery, userRole, userOrgId);
+    const { error } = await deleteQuery;
 
     if (error) throw error;
 

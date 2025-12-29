@@ -1,18 +1,14 @@
 /**
  * Helper function to add organization filtering to Supabase queries
- * Super administrators can see all organizations, regular users only their own
+ * ALL users, including Super Administrators, can only see data from their assigned organization_id
+ * Super Administrators can change their organization_id to manage other organizations
  */
 export function addOrganizationFilter(
   query: any,
   userRole: string | undefined,
   userOrgId: string | null | undefined
 ): any {
-  // Super administrators can see all organizations
-  if (userRole === 'Super Administrator') {
-    return query;
-  }
-  
-  // Regular users can only see their own organization's data
+  // ALL users (including Super Administrators) can only see their own organization's data
   if (userOrgId) {
     return query.eq('organization_id', userOrgId);
   }

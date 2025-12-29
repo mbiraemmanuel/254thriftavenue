@@ -71,7 +71,54 @@ router.post('/bootstrap', authenticateToken, async (req: Request, res: Response)
       });
     }
 
-    // Create new profile with default values
+    // Get user's organization_id (if available from profile or metadata)
+    let userOrgId: string | null = null;
+    
+    // Try to get organization_id from existing profile or user metadata
+    const { data: existingProfileCheck } = await supabase
+      .from('profiles')
+      .select('organization_id')
+      .eq('id', userId)
+      .single();
+    
+    if (existingProfileCheck?.organization_id) {
+      userOrgId = existingProfileCheck.organization_id;
+    }
+
+    // If no organization found, get the first active organization as default
+    if (!userOrgId) {
+      const { data: defaultOrg } = await supabase
+        .from('organizations')
+        .select('id')
+        .eq('is_active', true)
+        .limit(1)
+        .single();
+      
+      if (defaultOrg) {
+        userOrgId = defaultOrg.id;
+      }
+    }
+
+    // Get currency preferences from app_settings for user's organization
+    let supplyCurrency = 'USD';
+    let salesCurrency = 'KES';
+    let reportingCurrency = 'USD';
+
+    if (userOrgId) {
+      const { data: appSettings } = await supabase
+        .from('app_settings')
+        .select('default_supply_currency, default_sales_currency, default_reporting_currency')
+        .eq('organization_id', userOrgId)
+        .single();
+
+      if (appSettings) {
+        supplyCurrency = appSettings.default_supply_currency || 'USD';
+        salesCurrency = appSettings.default_sales_currency || 'KES';
+        reportingCurrency = appSettings.default_reporting_currency || 'USD';
+      }
+    }
+
+    // Create new profile with default values, inheriting currencies from app_settings
     const emailPrefix = req.user!.email?.split('@')[0] || 'User';
     const { data: newProfile, error: createError } = await supabase
       .from('profiles')
@@ -83,9 +130,10 @@ router.post('/bootstrap', authenticateToken, async (req: Request, res: Response)
         full_name: emailPrefix, // Deprecated, kept for backward compatibility
         role: 'Viewer', // Default role
         test_mode_enabled: false,
-        preferred_supply_currency: 'USD',
-        preferred_sales_currency: 'KES',
-        preferred_reporting_currency: 'USD',
+        preferred_supply_currency: supplyCurrency,
+        preferred_sales_currency: salesCurrency,
+        preferred_reporting_currency: reportingCurrency,
+        organization_id: userOrgId,
         created_by: userId,
         updated_by: userId,
       })
