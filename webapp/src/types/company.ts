@@ -1,4 +1,4 @@
-export type CurrencyCode = 'USD' | 'KES' | 'CNY';
+import { CurrencyCode } from './currency';
 
 export interface Company {
   id: string;

@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
 import path from 'path';
 import { authenticateUser, authorizeRoles } from '../middleware/auth';
+import { addOrganizationFilter, getUserOrganizationId } from '../utils/organizationFilter';
 
 //Load environment variables
 const envPath = path.resolve(__dirname, '../../.env');
@@ -61,6 +62,8 @@ router.get('/', authenticateUser, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { direction, status, company_id, warehouse_id, deal_id } = req.query;
 
     let query = supabase
@@ -93,9 +96,8 @@ router.get('/', authenticateUser, async (req: Request, res: Response) => {
       query = query.eq('deal_id', deal_id as string);
     }
 
-    query = query.order('created_at', { ascending: false });
-
-    const { data, error } = await query;
+    query = addOrganizationFilter(query, userRole, userOrgId);
+    const { data, error } = await query.order('created_at', { ascending: false });
 
     if (error) throw error;
 
@@ -172,7 +174,7 @@ router.get('/:id', authenticateUser, async (req: Request, res: Response) => {
 });
 
 //Create shipment
-router.post('/', authenticateUser, authorizeRoles(['admin', 'manager', 'warehouse_staff']), async (req: Request, res: Response) => {
+router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'Warehouse Staff']), async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -238,7 +240,7 @@ router.post('/', authenticateUser, authorizeRoles(['admin', 'manager', 'warehous
 });
 
 //Update shipment
-router.patch('/:id', authenticateUser, authorizeRoles(['admin', 'manager', 'warehouse_staff']), async (req: Request, res: Response) => {
+router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'Warehouse Staff']), async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -342,7 +344,7 @@ router.patch('/:id', authenticateUser, authorizeRoles(['admin', 'manager', 'ware
 });
 
 //Delete shipment
-router.delete('/:id', authenticateUser, authorizeRoles(['admin', 'manager']), async (req: Request, res: Response) => {
+router.delete('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager']), async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -384,7 +386,7 @@ router.delete('/:id', authenticateUser, authorizeRoles(['admin', 'manager']), as
 });
 
 //Add shipment line
-router.post('/:id/lines', authenticateUser, authorizeRoles(['admin', 'manager', 'warehouse_staff']), async (req: Request, res: Response) => {
+router.post('/:id/lines', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'Warehouse Staff']), async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -451,7 +453,7 @@ router.post('/:id/lines', authenticateUser, authorizeRoles(['admin', 'manager', 
 });
 
 //Update shipment line
-router.patch('/:id/lines/:lineId', authenticateUser, authorizeRoles(['admin', 'manager', 'warehouse_staff']), async (req: Request, res: Response) => {
+router.patch('/:id/lines/:lineId', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'Warehouse Staff']), async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -507,7 +509,7 @@ router.patch('/:id/lines/:lineId', authenticateUser, authorizeRoles(['admin', 'm
 });
 
 //Delete shipment line
-router.delete('/:id/lines/:lineId', authenticateUser, authorizeRoles(['admin', 'manager', 'warehouse_staff']), async (req: Request, res: Response) => {
+router.delete('/:id/lines/:lineId', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'Warehouse Staff']), async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;

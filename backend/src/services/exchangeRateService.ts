@@ -28,13 +28,12 @@ interface ExchangeRateAPIResponse {
 }
 
 /**
- * Fetch current exchange rates from ExchangeRate API
- * @returns Object with usd_to_kes, usd_to_cny, and kes_to_cny rates, or null on error
+ * Fetch current exchange rates from ExchangeRate API for all currencies
+ * @param currencyCodes Array of currency codes to fetch (excluding USD, which is the base)
+ * @returns Object with rates for each currency: { "KES": 150.50, "CNY": 7.25, ... }, or null on error
  */
-export async function fetchExchangeRates(): Promise<{
-  usd_to_kes: number | null;
-  usd_to_cny: number | null;
-  kes_to_cny: number | null;
+export async function fetchExchangeRates(currencyCodes?: string[]): Promise<{
+  [currencyCode: string]: number;
 } | null> {
   try {
     const apiKey = process.env.EXCHANGE_RATE_API_KEY?.trim();
@@ -57,27 +56,28 @@ export async function fetchExchangeRates(): Promise<{
 
     const rates = response.data.conversion_rates;
     
-    // Get USD to KES and USD to CNY directly from API
-    const usd_to_kes = rates['KES'] || null;
-    const usd_to_cny = rates['CNY'] || null;
-
-    // Calculate KES to CNY: (USD/CNY) / (USD/KES) = KES/CNY
-    let kes_to_cny: number | null = null;
-    if (usd_to_kes && usd_to_cny && usd_to_kes > 0) {
-      kes_to_cny = usd_to_cny / usd_to_kes;
+    // If specific currency codes provided, only return those (excluding USD)
+    if (currencyCodes && currencyCodes.length > 0) {
+      const result: { [key: string]: number } = {};
+      for (const code of currencyCodes) {
+        if (code !== 'USD' && rates[code]) {
+          result[code] = rates[code];
+        }
+      }
+      console.log('Exchange rates fetched successfully for currencies:', Object.keys(result));
+      return Object.keys(result).length > 0 ? result : null;
     }
 
-    console.log('Exchange rates fetched successfully:', {
-      usd_to_kes,
-      usd_to_cny,
-      kes_to_cny,
-    });
+    // Otherwise, return all rates except USD (USD is the base currency)
+    const result: { [key: string]: number } = {};
+    for (const [code, rate] of Object.entries(rates)) {
+      if (code !== 'USD') {
+        result[code] = rate;
+      }
+    }
 
-    return {
-      usd_to_kes,
-      usd_to_cny,
-      kes_to_cny,
-    };
+    console.log('Exchange rates fetched successfully for currencies:', Object.keys(result));
+    return Object.keys(result).length > 0 ? result : null;
   } catch (error: any) {
     console.error('Error fetching exchange rates from API:', error.message);
     if (error.response) {

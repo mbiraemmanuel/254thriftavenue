@@ -1,4 +1,5 @@
 import { SKUGrade } from './sku';
+import { CurrencyCode } from './currency';
 
 export type ContainerStatus = 
   | 'planned' 
@@ -6,8 +7,6 @@ export type ContainerStatus =
   | 'receiving' 
   | 'received' 
   | 'closed';
-
-export type CurrencyCode = 'USD' | 'KES' | 'CNY';
 
 export interface Container {
   id: string;

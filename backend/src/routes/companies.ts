@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
 import path from 'path';
 import { authenticateUser, authorizeRoles } from '../middleware/auth';
+import { addOrganizationFilter, getUserOrganizationId } from '../utils/organizationFilter';
 
 //Load environment variables
 const envPath = path.resolve(__dirname, '../../.env');
@@ -33,12 +34,16 @@ router.get('/', authenticateUser, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { is_active, is_buyer, is_supplier, is_vendor, is_logistics, is_internal } = req.query;
 
     let query = supabase
       .from('companies')
       .select('*')
       .eq('is_test', isTest);
+    
+    query = addOrganizationFilter(query, userRole, userOrgId);
 
     // Boolean flag filters
     if (is_buyer !== undefined) {
@@ -131,7 +136,7 @@ router.get('/:id', authenticateUser, async (req: Request, res: Response) => {
 });
 
 //Create company
-router.post('/', authenticateUser, authorizeRoles(['admin', 'manager']), async (req: Request, res: Response) => {
+router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager']), async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -203,7 +208,7 @@ router.post('/', authenticateUser, authorizeRoles(['admin', 'manager']), async (
 });
 
 //Update company
-router.patch('/:id', authenticateUser, authorizeRoles(['admin', 'manager']), async (req: Request, res: Response) => {
+router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager']), async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -270,7 +275,7 @@ router.patch('/:id', authenticateUser, authorizeRoles(['admin', 'manager']), asy
 });
 
 //Delete company
-router.delete('/:id', authenticateUser, authorizeRoles(['admin', 'manager']), async (req: Request, res: Response) => {
+router.delete('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager']), async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -342,7 +347,7 @@ router.get('/:id/contacts', authenticateUser, async (req: Request, res: Response
 });
 
 //Add contact to company
-router.post('/:id/contacts', authenticateUser, authorizeRoles(['admin', 'manager']), async (req: Request, res: Response) => {
+router.post('/:id/contacts', authenticateUser, authorizeRoles(['Administrator', 'Manager']), async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -409,7 +414,7 @@ router.post('/:id/contacts', authenticateUser, authorizeRoles(['admin', 'manager
 });
 
 //Update contact
-router.patch('/:id/contacts/:contactId', authenticateUser, authorizeRoles(['admin', 'manager']), async (req: Request, res: Response) => {
+router.patch('/:id/contacts/:contactId', authenticateUser, authorizeRoles(['Administrator', 'Manager']), async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -478,7 +483,7 @@ router.patch('/:id/contacts/:contactId', authenticateUser, authorizeRoles(['admi
 });
 
 //Delete contact
-router.delete('/:id/contacts/:contactId', authenticateUser, authorizeRoles(['admin', 'manager']), async (req: Request, res: Response) => {
+router.delete('/:id/contacts/:contactId', authenticateUser, authorizeRoles(['Administrator', 'Manager']), async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;

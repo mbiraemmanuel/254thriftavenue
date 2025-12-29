@@ -113,7 +113,7 @@ export const authenticateToken = async (req: Request, res: Response, next: NextF
     req.user = {
       id: user.id,
       email: user.email || '',
-      role: 'viewer', // Default role until profile is loaded
+      role: 'Viewer', // Default role until profile is loaded
     };
 
     next();
@@ -250,7 +250,7 @@ export const requireRole = (requiredRole: string) => {
       return;
     }
 
-    if (req.user.role !== requiredRole && req.user.role !== 'admin') {
+    if (req.user.role !== requiredRole && req.user.role !== 'Administrator') {
       res.status(403).json({ error: `Role ${requiredRole} required` });
       return;
     }
@@ -267,7 +267,13 @@ export const requireAnyRole = (roles: string[]) => {
       return;
     }
 
-    if (!roles.includes(req.user.role) && req.user.role !== 'admin') {
+    // Super administrators have access to everything
+    if (req.user.role === 'Super Administrator') {
+      next();
+      return;
+    }
+
+    if (!roles.includes(req.user.role) && req.user.role !== 'Administrator') {
       res.status(403).json({ error: `One of these roles required: ${roles.join(', ')}` });
       return;
     }

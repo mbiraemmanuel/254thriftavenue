@@ -59,7 +59,7 @@ const WarehousesPage: React.FC = () => {
   });
 
   useEffect(() => {
-    if (profile && ['admin', 'manager'].includes(profile.role)) {
+    if (profile && (['Administrator', 'Manager', 'Super Administrator'].includes(profile.role))) {
       loadWarehouses();
     }
   }, [profile]);
@@ -158,11 +158,11 @@ const WarehousesPage: React.FC = () => {
     }
   };
 
-  if (!profile || !['admin', 'manager'].includes(profile.role)) {
+  if (!profile || !['Administrator', 'Manager', 'Super Administrator'].includes(profile.role)) {
     return (
       <Box>
         <Alert severity="error">
-          You do not have permission to access this page. Admin or Manager access required.
+          You do not have permission to access this page. Admin, Manager, or Super Administrator access required.
         </Alert>
       </Box>
     );
@@ -250,7 +250,7 @@ const WarehousesPage: React.FC = () => {
                             <EditIcon fontSize="small" />
                           </IconButton>
                         </Tooltip>
-                        {profile.role === 'admin' && (
+                        {profile.role === 'Administrator' && (
                           <Tooltip title="Deactivate">
                             <IconButton
                               size="small"

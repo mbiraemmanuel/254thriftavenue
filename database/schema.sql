@@ -1,111 +1,101 @@
--- Canvas ID: 69278931ce4481918e1334e6d3f1eb92
+-- WARNING: This schema is for context only and is not meant to be run.
+-- Table order and constraints may not be valid for execution.
 
--- schema.sql (v2) for 254 Thrift Avenue
--- Fully aligned with v2 architecture:
--- - Companies + Contacts
--- - Deals + Deal Lines
--- - Shipments + Shipment Lines
--- - Bales + Inventory Movements
--- - Bills
--- - Currencies + Daily FX
--- - Test Mode support
--- - REQUIRED audit fields on every table:
---   created_by, created_at, updated_by, updated_at
-
--- Enable pgcrypto for uuid generation
-CREATE EXTENSION IF NOT EXISTS "pgcrypto";
-
--- =============
--- currencies
--- =============
-CREATE TABLE public.currencies (
-  code text PRIMARY KEY,
-  name text NOT NULL,
-  created_by uuid REFERENCES auth.users(id),
-  created_at timestamptz NOT NULL DEFAULT now(),
-  updated_by uuid REFERENCES auth.users(id),
-  updated_at timestamptz NOT NULL DEFAULT now()
+CREATE TABLE public.activity_logs (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL,
+  entity_type text NOT NULL,
+  entity_id uuid,
+  action text NOT NULL,
+  old_values jsonb,
+  new_values jsonb,
+  is_test boolean NOT NULL DEFAULT false,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  organization_id uuid NOT NULL,
+  CONSTRAINT activity_logs_pkey PRIMARY KEY (id),
+  CONSTRAINT activity_logs_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id),
+  CONSTRAINT activity_logs_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
 );
-
--- ==================
--- daily_fx_rates
--- ==================
-CREATE TABLE public.daily_fx_rates (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  rate_date date UNIQUE NOT NULL,
-  usd_to_kes numeric(14,6),
-  usd_to_cny numeric(14,6),
-  kes_to_cny numeric(14,6),
-  created_by uuid REFERENCES auth.users(id),
-  created_at timestamptz NOT NULL DEFAULT now(),
-  updated_by uuid REFERENCES auth.users(id),
-  updated_at timestamptz NOT NULL DEFAULT now()
-);
-
--- =============
--- warehouses
--- =============
-CREATE TABLE public.warehouses (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  name text NOT NULL,
-  code text NOT NULL UNIQUE,
-  location text,
-  is_active boolean NOT NULL DEFAULT true,
-  created_by uuid REFERENCES auth.users(id),
-  created_at timestamptz NOT NULL DEFAULT now(),
-  updated_by uuid REFERENCES auth.users(id),
-  updated_at timestamptz NOT NULL DEFAULT now()
-);
-
--- ====================
--- user_role enum type
--- ====================
-CREATE TYPE public.user_role AS ENUM ('admin', 'manager', 'warehouse_staff', 'accountant', 'viewer');
-
--- =============================
--- profiles (extends auth.users)
--- =============================
-CREATE TABLE public.profiles (
-  id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
-  full_name text,
-  role public.user_role NOT NULL DEFAULT 'viewer',
-  default_warehouse_id uuid REFERENCES public.warehouses(id),
-  preferred_supply_currency text CHECK (preferred_supply_currency IN ('USD','KES','CNY')) DEFAULT 'USD',
-  preferred_sales_currency text CHECK (preferred_sales_currency IN ('USD','KES','CNY')) DEFAULT 'KES',
-  preferred_reporting_currency text CHECK (preferred_reporting_currency IN ('USD','KES','CNY')) DEFAULT 'USD',
-  test_mode_enabled boolean NOT NULL DEFAULT false,
-  created_by uuid REFERENCES auth.users(id),
-  created_at timestamptz NOT NULL DEFAULT now(),
-  updated_by uuid REFERENCES auth.users(id),
-  updated_at timestamptz NOT NULL DEFAULT now()
-);
-
--- =============
--- app_settings
--- =============
 CREATE TABLE public.app_settings (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  brand_name text NOT NULL DEFAULT '254 Thrift Avenue',
-  primary_color text NOT NULL DEFAULT '#000000',
-  secondary_color text NOT NULL DEFAULT '#FFFFFF',
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  brand_name text NOT NULL DEFAULT '254 Thrift Avenue'::text,
+  primary_color text NOT NULL DEFAULT '#000000'::text,
+  secondary_color text NOT NULL DEFAULT '#FFFFFF'::text,
   logo_url text,
-  default_reporting_currency text NOT NULL CHECK (default_reporting_currency IN ('USD','KES','CNY')) DEFAULT 'USD',
-  default_supply_currency text NOT NULL CHECK (default_supply_currency IN ('USD','KES','CNY')) DEFAULT 'USD',
-  default_sales_currency text NOT NULL CHECK (default_sales_currency IN ('USD','KES','CNY')) DEFAULT 'KES',
+  default_reporting_currency text NOT NULL DEFAULT 'USD'::text CHECK (default_reporting_currency = ANY (ARRAY['USD'::text, 'KES'::text, 'CNY'::text])),
+  default_supply_currency text NOT NULL DEFAULT 'USD'::text CHECK (default_supply_currency = ANY (ARRAY['USD'::text, 'KES'::text, 'CNY'::text])),
+  default_sales_currency text NOT NULL DEFAULT 'KES'::text CHECK (default_sales_currency = ANY (ARRAY['USD'::text, 'KES'::text, 'CNY'::text])),
   invoice_footer_text text,
-  created_by uuid REFERENCES auth.users(id),
-  created_at timestamptz NOT NULL DEFAULT now(),
-  updated_by uuid REFERENCES auth.users(id),
-  updated_at timestamptz NOT NULL DEFAULT now()
+  created_by uuid,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_by uuid,
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  organization_id uuid,
+  CONSTRAINT app_settings_pkey PRIMARY KEY (id),
+  CONSTRAINT app_settings_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
+  CONSTRAINT app_settings_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT app_settings_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
 );
-
--- =============
--- companies
--- =============
+CREATE TABLE public.bales (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  bale_code text NOT NULL UNIQUE,
+  sku_id uuid NOT NULL,
+  grade text CHECK (grade = ANY (ARRAY['standard'::text, 'premium'::text, 'extra_premium'::text, 'super_premium'::text, 'grade_one'::text, 'grade_b'::text, 'creme'::text, 'mixed'::text, 'new'::text])),
+  warehouse_id uuid,
+  status text NOT NULL DEFAULT 'in_transit'::text CHECK (status = ANY (ARRAY['in_transit'::text, 'in_stock'::text, 'reserved'::text, 'sold'::text, 'damaged'::text, 'lost'::text])),
+  bale_weight_kg numeric,
+  purchase_price_amount numeric,
+  purchase_price_currency text CHECK (purchase_price_currency = ANY (ARRAY['USD'::text, 'KES'::text, 'CNY'::text])),
+  landed_cost_reporting_currency numeric,
+  fx_rate_id uuid,
+  is_test boolean NOT NULL DEFAULT false,
+  created_by uuid,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_by uuid,
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  container_id uuid,
+  lot_id uuid,
+  organization_id uuid NOT NULL,
+  CONSTRAINT bales_pkey PRIMARY KEY (id),
+  CONSTRAINT bales_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
+  CONSTRAINT bales_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT bales_sku_id_fkey FOREIGN KEY (sku_id) REFERENCES public.skus(id),
+  CONSTRAINT bales_warehouse_id_fkey FOREIGN KEY (warehouse_id) REFERENCES public.warehouses(id),
+  CONSTRAINT bales_container_id_fkey FOREIGN KEY (container_id) REFERENCES public.containers(id),
+  CONSTRAINT bales_lot_id_fkey FOREIGN KEY (lot_id) REFERENCES public.container_sku_lots(id),
+  CONSTRAINT bales_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id),
+  CONSTRAINT bales_fx_rate_id_fkey FOREIGN KEY (fx_rate_id) REFERENCES public.daily_fx_rates(id)
+);
+CREATE TABLE public.bills (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  bill_number text NOT NULL UNIQUE,
+  company_id uuid,
+  shipment_id uuid,
+  issue_date date NOT NULL,
+  due_date date,
+  amount numeric NOT NULL,
+  currency_code text CHECK (currency_code = ANY (ARRAY['USD'::text, 'KES'::text, 'CNY'::text])),
+  fx_rate_id uuid,
+  amount_reporting_currency numeric,
+  status text NOT NULL DEFAULT 'draft'::text CHECK (status = ANY (ARRAY['draft'::text, 'open'::text, 'partial'::text, 'paid'::text, 'cancelled'::text])),
+  notes text,
+  is_test boolean NOT NULL DEFAULT false,
+  created_by uuid,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_by uuid,
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  organization_id uuid NOT NULL,
+  CONSTRAINT bills_pkey PRIMARY KEY (id),
+  CONSTRAINT bills_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id),
+  CONSTRAINT bills_shipment_id_fkey FOREIGN KEY (shipment_id) REFERENCES public.shipments(id),
+  CONSTRAINT bills_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
+  CONSTRAINT bills_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT bills_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id),
+  CONSTRAINT bills_fx_rate_id_fkey FOREIGN KEY (fx_rate_id) REFERENCES public.daily_fx_rates(id)
+);
 CREATE TABLE public.companies (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
   name text NOT NULL,
-  company_type text NOT NULL CHECK (company_type IN ('supplier','buyer','both','logistics','internal','other')),
   phone text,
   email text,
   whatsapp text,
@@ -113,21 +103,27 @@ CREATE TABLE public.companies (
   address text,
   city text,
   country text,
-  default_currency text CHECK (default_currency IN ('USD','KES','CNY')),
+  default_currency text CHECK (default_currency = ANY (ARRAY['USD'::text, 'KES'::text, 'CNY'::text])),
   is_active boolean NOT NULL DEFAULT true,
   is_test boolean NOT NULL DEFAULT false,
-  created_by uuid REFERENCES auth.users(id),
-  created_at timestamptz NOT NULL DEFAULT now(),
-  updated_by uuid REFERENCES auth.users(id),
-  updated_at timestamptz NOT NULL DEFAULT now()
+  created_by uuid,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_by uuid,
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  is_supplier boolean NOT NULL DEFAULT false,
+  is_buyer boolean NOT NULL DEFAULT false,
+  is_vendor boolean NOT NULL DEFAULT false,
+  is_logistics boolean NOT NULL DEFAULT false,
+  is_internal boolean NOT NULL DEFAULT false,
+  organization_id uuid NOT NULL,
+  CONSTRAINT companies_pkey PRIMARY KEY (id),
+  CONSTRAINT companies_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
+  CONSTRAINT companies_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT companies_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
 );
-
--- ==========
--- contacts
--- ==========
 CREATE TABLE public.contacts (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  company_id uuid NOT NULL,
   full_name text NOT NULL,
   role_title text,
   phone text,
@@ -136,213 +132,373 @@ CREATE TABLE public.contacts (
   is_primary boolean NOT NULL DEFAULT false,
   is_active boolean NOT NULL DEFAULT true,
   is_test boolean NOT NULL DEFAULT false,
-  created_by uuid REFERENCES auth.users(id),
-  created_at timestamptz NOT NULL DEFAULT now(),
-  updated_by uuid REFERENCES auth.users(id),
-  updated_at timestamptz NOT NULL DEFAULT now()
+  created_by uuid,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_by uuid,
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  organization_id uuid NOT NULL,
+  CONSTRAINT contacts_pkey PRIMARY KEY (id),
+  CONSTRAINT contacts_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id),
+  CONSTRAINT contacts_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
+  CONSTRAINT contacts_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT contacts_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
 );
-
--- =====
--- skus
--- =====
-CREATE TABLE public.skus (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  sku_code text NOT NULL UNIQUE,
+CREATE TABLE public.container_sku_lots (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  container_id uuid NOT NULL,
+  sku_id uuid NOT NULL,
+  grade text CHECK (grade = ANY (ARRAY['standard'::text, 'premium'::text, 'extra_premium'::text, 'super_premium'::text, 'grade_one'::text, 'grade_b'::text, 'creme'::text, 'mixed'::text, 'new'::text])),
+  planned_bale_count integer NOT NULL DEFAULT 0,
+  planned_unit_price_amount numeric,
+  planned_unit_price_currency text CHECK (planned_unit_price_currency = ANY (ARRAY['USD'::text, 'KES'::text, 'CNY'::text])),
+  actual_bale_count integer NOT NULL DEFAULT 0,
+  notes text,
+  is_test boolean NOT NULL DEFAULT false,
+  created_by uuid,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_by uuid,
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  organization_id uuid NOT NULL,
+  CONSTRAINT container_sku_lots_pkey PRIMARY KEY (id),
+  CONSTRAINT container_sku_lots_container_id_fkey FOREIGN KEY (container_id) REFERENCES public.containers(id),
+  CONSTRAINT container_sku_lots_sku_id_fkey FOREIGN KEY (sku_id) REFERENCES public.skus(id),
+  CONSTRAINT container_sku_lots_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
+  CONSTRAINT container_sku_lots_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT container_sku_lots_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
+);
+CREATE TABLE public.containers (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  container_code text NOT NULL UNIQUE,
+  supplier_id uuid,
+  warehouse_id uuid,
+  eta date,
+  arrival_date date,
+  status text NOT NULL DEFAULT 'planned'::text CHECK (status = ANY (ARRAY['planned'::text, 'in_transit'::text, 'receiving'::text, 'received'::text, 'closed'::text])),
+  freight_cost_amount numeric,
+  freight_cost_currency text CHECK (freight_cost_currency = ANY (ARRAY['USD'::text, 'KES'::text, 'CNY'::text])),
+  duty_cost_amount numeric,
+  duty_cost_currency text CHECK (duty_cost_currency = ANY (ARRAY['USD'::text, 'KES'::text, 'CNY'::text])),
+  clearing_cost_amount numeric,
+  clearing_cost_currency text CHECK (clearing_cost_currency = ANY (ARRAY['USD'::text, 'KES'::text, 'CNY'::text])),
+  local_transport_cost_amount numeric,
+  local_transport_cost_currency text CHECK (local_transport_cost_currency = ANY (ARRAY['USD'::text, 'KES'::text, 'CNY'::text])),
+  fx_rate_id uuid,
+  total_landed_cost_reporting numeric,
+  is_test boolean NOT NULL DEFAULT false,
+  created_by uuid,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_by uuid,
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  organization_id uuid NOT NULL,
+  CONSTRAINT containers_pkey PRIMARY KEY (id),
+  CONSTRAINT containers_supplier_id_fkey FOREIGN KEY (supplier_id) REFERENCES public.companies(id),
+  CONSTRAINT containers_warehouse_id_fkey FOREIGN KEY (warehouse_id) REFERENCES public.warehouses(id),
+  CONSTRAINT containers_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
+  CONSTRAINT containers_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT containers_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
+);
+CREATE TABLE public.currencies (
+  code text NOT NULL,
   name text NOT NULL,
-  category text NOT NULL CHECK (category IN ('kids_wear','ladies_wear','mens_wear','home_living','bags_accessories','premium_creme')),
-  subcategory text,
-  grade_default text CHECK (grade_default IN ('standard','premium','extra_premium','super_premium','grade_one','grade_b','creme','mixed','new')),
-  default_bale_weight_kg numeric(14,2),
-  default_pieces_per_bale text,
-  is_active boolean NOT NULL DEFAULT true,
-  created_by uuid REFERENCES auth.users(id),
-  created_at timestamptz NOT NULL DEFAULT now(),
-  updated_by uuid REFERENCES auth.users(id),
-  updated_at timestamptz NOT NULL DEFAULT now()
+  created_by uuid,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_by uuid,
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT currencies_pkey PRIMARY KEY (code),
+  CONSTRAINT currencies_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
+  CONSTRAINT currencies_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id)
 );
-
--- =====================
--- sku_price_reference
--- =====================
-CREATE TABLE public.sku_price_reference (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  sku_id uuid NOT NULL REFERENCES public.skus(id) ON DELETE CASCADE,
-  market text NOT NULL CHECK (market IN ('china_list','kenya_market')),
-  currency_code text NOT NULL CHECK (currency_code IN ('USD','KES','CNY')),
-  list_price_per_bale numeric(14,2) NOT NULL,
-  valid_from date NOT NULL,
-  valid_to date,
-  created_by uuid REFERENCES auth.users(id),
-  created_at timestamptz NOT NULL DEFAULT now(),
-  updated_by uuid REFERENCES auth.users(id),
-  updated_at timestamptz NOT NULL DEFAULT now()
+CREATE TABLE public.daily_fx_rates (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  rate_date date NOT NULL,
+  currency_code text NOT NULL,
+  value numeric NOT NULL,
+  created_by uuid,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_by uuid,
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT daily_fx_rates_pkey PRIMARY KEY (id),
+  CONSTRAINT daily_fx_rates_currency_code_fkey FOREIGN KEY (currency_code) REFERENCES public.currencies(code),
+  CONSTRAINT daily_fx_rates_created_by_fkey1 FOREIGN KEY (created_by) REFERENCES auth.users(id),
+  CONSTRAINT daily_fx_rates_updated_by_fkey1 FOREIGN KEY (updated_by) REFERENCES auth.users(id)
 );
-
--- =======
--- deals
--- =======
+CREATE TABLE public.deal_lines (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  deal_id uuid NOT NULL,
+  sku_id uuid NOT NULL,
+  warehouse_id uuid,
+  quantity integer NOT NULL CHECK (quantity > 0),
+  unit_price_amount numeric,
+  unit_price_currency text CHECK (unit_price_currency = ANY (ARRAY['USD'::text, 'KES'::text, 'CNY'::text])),
+  line_total_amount numeric,
+  fx_rate_id uuid,
+  line_total_reporting_currency numeric,
+  status text NOT NULL DEFAULT 'open'::text CHECK (status = ANY (ARRAY['open'::text, 'partial'::text, 'fulfilled'::text, 'cancelled'::text])),
+  is_test boolean NOT NULL DEFAULT false,
+  created_by uuid,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_by uuid,
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  organization_id uuid NOT NULL,
+  CONSTRAINT deal_lines_pkey PRIMARY KEY (id),
+  CONSTRAINT deal_lines_deal_id_fkey FOREIGN KEY (deal_id) REFERENCES public.deals(id),
+  CONSTRAINT deal_lines_sku_id_fkey FOREIGN KEY (sku_id) REFERENCES public.skus(id),
+  CONSTRAINT deal_lines_warehouse_id_fkey FOREIGN KEY (warehouse_id) REFERENCES public.warehouses(id),
+  CONSTRAINT deal_lines_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
+  CONSTRAINT deal_lines_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT deal_lines_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id),
+  CONSTRAINT deal_lines_fx_rate_id_fkey FOREIGN KEY (fx_rate_id) REFERENCES public.daily_fx_rates(id)
+);
 CREATE TABLE public.deals (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
   deal_number text NOT NULL UNIQUE,
   title text NOT NULL,
-  company_id uuid NOT NULL REFERENCES public.companies(id),
-  deal_type text NOT NULL CHECK (deal_type IN ('purchase','sale')),
-  stage text NOT NULL CHECK (stage IN ('lead','qualified','proposal','negotiation','won','lost')) DEFAULT 'lead',
-  owner_user_id uuid REFERENCES auth.users(id),
+  company_id uuid NOT NULL,
+  deal_type text NOT NULL CHECK (deal_type = ANY (ARRAY['purchase'::text, 'sale'::text])),
+  stage text NOT NULL DEFAULT 'lead'::text CHECK (stage = ANY (ARRAY['lead'::text, 'qualified'::text, 'proposal'::text, 'negotiation'::text, 'won'::text, 'lost'::text])),
+  owner_user_id uuid,
   expected_close_date date,
   close_date date,
-  currency_code text CHECK (currency_code IN ('USD','KES','CNY')),
-  amount numeric(14,2),
-  fx_rate_id uuid REFERENCES public.daily_fx_rates(id),
-  amount_reporting_currency numeric(14,2),
+  currency_code text CHECK (currency_code = ANY (ARRAY['USD'::text, 'KES'::text, 'CNY'::text])),
+  amount numeric,
+  fx_rate_id uuid,
+  amount_reporting_currency numeric,
   source text,
   notes text,
   is_test boolean NOT NULL DEFAULT false,
-  created_by uuid REFERENCES auth.users(id),
-  created_at timestamptz NOT NULL DEFAULT now(),
-  updated_by uuid REFERENCES auth.users(id),
-  updated_at timestamptz NOT NULL DEFAULT now()
+  created_by uuid,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_by uuid,
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  organization_id uuid NOT NULL,
+  CONSTRAINT deals_pkey PRIMARY KEY (id),
+  CONSTRAINT deals_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id),
+  CONSTRAINT deals_owner_user_id_fkey FOREIGN KEY (owner_user_id) REFERENCES auth.users(id),
+  CONSTRAINT deals_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
+  CONSTRAINT deals_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT deals_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id),
+  CONSTRAINT deals_fx_rate_id_fkey FOREIGN KEY (fx_rate_id) REFERENCES public.daily_fx_rates(id)
 );
-
--- =============
--- deal_lines
--- =============
-CREATE TABLE public.deal_lines (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  deal_id uuid NOT NULL REFERENCES public.deals(id) ON DELETE CASCADE,
-  sku_id uuid NOT NULL REFERENCES public.skus(id),
-  warehouse_id uuid REFERENCES public.warehouses(id),
-  quantity int NOT NULL CHECK (quantity > 0),
-  unit_price_amount numeric(14,2),
-  unit_price_currency text CHECK (unit_price_currency IN ('USD','KES','CNY')),
-  line_total_amount numeric(14,2),
-  fx_rate_id uuid REFERENCES public.daily_fx_rates(id),
-  line_total_reporting_currency numeric(14,2),
-  status text NOT NULL CHECK (status IN ('open','partial','fulfilled','cancelled')) DEFAULT 'open',
+CREATE TABLE public.inventory_movements (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  bale_id uuid NOT NULL,
+  warehouse_id uuid,
+  movement_type text NOT NULL CHECK (movement_type = ANY (ARRAY['in'::text, 'out'::text, 'adjustment'::text])),
+  related_shipment_id uuid,
+  related_deal_id uuid,
+  movement_reason text,
+  quantity integer NOT NULL DEFAULT 1,
+  movement_date timestamp with time zone NOT NULL DEFAULT now(),
   is_test boolean NOT NULL DEFAULT false,
-  created_by uuid REFERENCES auth.users(id),
-  created_at timestamptz NOT NULL DEFAULT now(),
-  updated_by uuid REFERENCES auth.users(id),
-  updated_at timestamptz NOT NULL DEFAULT now()
+  created_by uuid,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_by uuid,
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  organization_id uuid NOT NULL,
+  CONSTRAINT inventory_movements_pkey PRIMARY KEY (id),
+  CONSTRAINT inventory_movements_related_deal_id_fkey FOREIGN KEY (related_deal_id) REFERENCES public.deals(id),
+  CONSTRAINT inventory_movements_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
+  CONSTRAINT inventory_movements_bale_id_fkey FOREIGN KEY (bale_id) REFERENCES public.bales(id),
+  CONSTRAINT inventory_movements_warehouse_id_fkey FOREIGN KEY (warehouse_id) REFERENCES public.warehouses(id),
+  CONSTRAINT inventory_movements_related_shipment_id_fkey FOREIGN KEY (related_shipment_id) REFERENCES public.shipments(id),
+  CONSTRAINT inventory_movements_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT inventory_movements_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
 );
-
--- =====
--- bales
--- =====
-CREATE TABLE public.bales (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  bale_code text NOT NULL UNIQUE,
-  sku_id uuid NOT NULL REFERENCES public.skus(id),
-  grade text CHECK (grade IN ('standard','premium','extra_premium','super_premium','grade_one','grade_b','creme','mixed','new')),
-  warehouse_id uuid REFERENCES public.warehouses(id),
-  status text NOT NULL CHECK (status IN ('in_transit','in_stock','reserved','sold','damaged','lost')) DEFAULT 'in_transit',
-  bale_weight_kg numeric(14,2),
-  purchase_price_amount numeric(14,2),
-  purchase_price_currency text CHECK (purchase_price_currency IN ('USD','KES','CNY')),
-  landed_cost_reporting_currency numeric(14,2),
-  fx_rate_id uuid REFERENCES public.daily_fx_rates(id),
+CREATE TABLE public.organizations (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  name text NOT NULL,
+  code text NOT NULL UNIQUE,
+  is_active boolean NOT NULL DEFAULT true,
+  created_by uuid,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_by uuid,
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT organizations_pkey PRIMARY KEY (id),
+  CONSTRAINT organizations_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
+  CONSTRAINT organizations_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id)
+);
+CREATE TABLE public.profiles (
+  id uuid NOT NULL,
+  role USER-DEFINED NOT NULL DEFAULT 'Viewer'::user_role,
+  default_warehouse_id uuid,
+  preferred_supply_currency text DEFAULT 'USD'::text CHECK (preferred_supply_currency = ANY (ARRAY['USD'::text, 'KES'::text, 'CNY'::text])),
+  preferred_sales_currency text DEFAULT 'KES'::text CHECK (preferred_sales_currency = ANY (ARRAY['USD'::text, 'KES'::text, 'CNY'::text])),
+  preferred_reporting_currency text DEFAULT 'USD'::text CHECK (preferred_reporting_currency = ANY (ARRAY['USD'::text, 'KES'::text, 'CNY'::text])),
+  test_mode_enabled boolean NOT NULL DEFAULT false,
+  created_by uuid,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_by uuid,
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  first_name text,
+  middle_initial text,
+  last_name text,
+  organization_id uuid NOT NULL,
+  CONSTRAINT profiles_pkey PRIMARY KEY (id),
+  CONSTRAINT profiles_id_fkey FOREIGN KEY (id) REFERENCES auth.users(id),
+  CONSTRAINT profiles_default_warehouse_id_fkey FOREIGN KEY (default_warehouse_id) REFERENCES public.warehouses(id),
+  CONSTRAINT profiles_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
+  CONSTRAINT profiles_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT profiles_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
+);
+CREATE TABLE public.sales_order_lines (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  sales_order_id uuid,
+  bale_id uuid,
+  sku_id uuid,
+  grade text CHECK (grade = ANY (ARRAY['standard'::text, 'premium'::text, 'extra_premium'::text, 'super_premium'::text, 'grade_one'::text, 'grade_b'::text, 'creme'::text, 'mixed'::text, 'new'::text])),
+  unit_price_amount numeric NOT NULL,
+  unit_price_currency text DEFAULT 'KES'::text CHECK (unit_price_currency = ANY (ARRAY['USD'::text, 'KES'::text, 'CNY'::text])),
+  line_total_amount numeric NOT NULL,
+  reporting_currency_total numeric,
+  fx_rate_id uuid,
   is_test boolean NOT NULL DEFAULT false,
-  created_by uuid REFERENCES auth.users(id),
-  created_at timestamptz NOT NULL DEFAULT now(),
-  updated_by uuid REFERENCES auth.users(id),
-  updated_at timestamptz NOT NULL DEFAULT now()
+  created_by uuid,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_by uuid,
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  organization_id uuid NOT NULL,
+  CONSTRAINT sales_order_lines_pkey PRIMARY KEY (id),
+  CONSTRAINT sales_order_lines_sales_order_id_fkey FOREIGN KEY (sales_order_id) REFERENCES public.sales_orders(id),
+  CONSTRAINT sales_order_lines_bale_id_fkey FOREIGN KEY (bale_id) REFERENCES public.bales(id),
+  CONSTRAINT sales_order_lines_sku_id_fkey FOREIGN KEY (sku_id) REFERENCES public.skus(id),
+  CONSTRAINT sales_order_lines_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
+  CONSTRAINT sales_order_lines_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT sales_order_lines_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id),
+  CONSTRAINT sales_order_lines_fx_rate_id_fkey FOREIGN KEY (fx_rate_id) REFERENCES public.daily_fx_rates(id)
 );
-
--- =============
--- shipments
--- =============
+CREATE TABLE public.sales_orders (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  order_number text NOT NULL UNIQUE,
+  customer_id_old uuid,
+  warehouse_id uuid,
+  order_date timestamp with time zone NOT NULL DEFAULT now(),
+  status text NOT NULL DEFAULT 'draft'::text CHECK (status = ANY (ARRAY['draft'::text, 'finalized'::text, 'cancelled'::text])),
+  subtotal_amount numeric DEFAULT 0,
+  service_fee_amount numeric DEFAULT 0,
+  vat_amount numeric DEFAULT 0,
+  total_amount numeric DEFAULT 0,
+  currency_code text DEFAULT 'KES'::text CHECK (currency_code = ANY (ARRAY['USD'::text, 'KES'::text, 'CNY'::text])),
+  fx_rate_id uuid,
+  total_reporting_currency numeric,
+  payment_method text CHECK (payment_method = ANY (ARRAY['cash'::text, 'mpesa'::text, 'bank_transfer'::text, 'credit'::text])),
+  payment_status text DEFAULT 'unpaid'::text CHECK (payment_status = ANY (ARRAY['unpaid'::text, 'partial'::text, 'paid'::text])),
+  payment_details jsonb,
+  is_test boolean NOT NULL DEFAULT false,
+  created_by uuid,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_by uuid,
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  company_id uuid,
+  organization_id uuid NOT NULL,
+  CONSTRAINT sales_orders_pkey PRIMARY KEY (id),
+  CONSTRAINT sales_orders_warehouse_id_fkey FOREIGN KEY (warehouse_id) REFERENCES public.warehouses(id),
+  CONSTRAINT sales_orders_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
+  CONSTRAINT sales_orders_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT sales_orders_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id),
+  CONSTRAINT sales_orders_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id),
+  CONSTRAINT sales_orders_fx_rate_id_fkey FOREIGN KEY (fx_rate_id) REFERENCES public.daily_fx_rates(id)
+);
+CREATE TABLE public.shipment_lines (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  shipment_id uuid NOT NULL,
+  deal_line_id uuid,
+  sku_id uuid NOT NULL,
+  bale_id uuid,
+  quantity integer NOT NULL CHECK (quantity > 0),
+  is_test boolean NOT NULL DEFAULT false,
+  created_by uuid,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_by uuid,
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  organization_id uuid NOT NULL,
+  CONSTRAINT shipment_lines_pkey PRIMARY KEY (id),
+  CONSTRAINT shipment_lines_shipment_id_fkey FOREIGN KEY (shipment_id) REFERENCES public.shipments(id),
+  CONSTRAINT shipment_lines_deal_line_id_fkey FOREIGN KEY (deal_line_id) REFERENCES public.deal_lines(id),
+  CONSTRAINT shipment_lines_sku_id_fkey FOREIGN KEY (sku_id) REFERENCES public.skus(id),
+  CONSTRAINT shipment_lines_bale_id_fkey FOREIGN KEY (bale_id) REFERENCES public.bales(id),
+  CONSTRAINT shipment_lines_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
+  CONSTRAINT shipment_lines_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT shipment_lines_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
+);
 CREATE TABLE public.shipments (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
   shipment_number text NOT NULL UNIQUE,
-  deal_id uuid REFERENCES public.deals(id),
-  company_id uuid NOT NULL REFERENCES public.companies(id),
-  warehouse_id uuid REFERENCES public.warehouses(id),
-  direction text NOT NULL CHECK (direction IN ('inbound','outbound')),
-  status text NOT NULL CHECK (status IN ('planned','in_transit','delivered','cancelled')) DEFAULT 'planned',
+  deal_id uuid,
+  company_id uuid NOT NULL,
+  warehouse_id uuid,
+  direction text NOT NULL CHECK (direction = ANY (ARRAY['inbound'::text, 'outbound'::text])),
+  status text NOT NULL DEFAULT 'planned'::text CHECK (status = ANY (ARRAY['planned'::text, 'in_transit'::text, 'delivered'::text, 'cancelled'::text])),
   planned_ship_date date,
   actual_ship_date date,
   arrival_date date,
   reference_code text,
   notes text,
   is_test boolean NOT NULL DEFAULT false,
-  created_by uuid REFERENCES auth.users(id),
-  created_at timestamptz NOT NULL DEFAULT now(),
-  updated_by uuid REFERENCES auth.users(id),
-  updated_at timestamptz NOT NULL DEFAULT now()
+  created_by uuid,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_by uuid,
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  organization_id uuid NOT NULL,
+  CONSTRAINT shipments_pkey PRIMARY KEY (id),
+  CONSTRAINT shipments_deal_id_fkey FOREIGN KEY (deal_id) REFERENCES public.deals(id),
+  CONSTRAINT shipments_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id),
+  CONSTRAINT shipments_warehouse_id_fkey FOREIGN KEY (warehouse_id) REFERENCES public.warehouses(id),
+  CONSTRAINT shipments_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
+  CONSTRAINT shipments_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT shipments_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
 );
-
--- ===================
--- shipment_lines
--- ===================
-CREATE TABLE public.shipment_lines (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  shipment_id uuid NOT NULL REFERENCES public.shipments(id) ON DELETE CASCADE,
-  deal_line_id uuid REFERENCES public.deal_lines(id),
-  sku_id uuid NOT NULL REFERENCES public.skus(id),
-  bale_id uuid REFERENCES public.bales(id),
-  quantity int NOT NULL CHECK (quantity > 0),
-  is_test boolean NOT NULL DEFAULT false,
-  created_by uuid REFERENCES auth.users(id),
-  created_at timestamptz NOT NULL DEFAULT now(),
-  updated_by uuid REFERENCES auth.users(id),
-  updated_at timestamptz NOT NULL DEFAULT now()
+CREATE TABLE public.sku_price_reference (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  sku_id uuid NOT NULL,
+  market text NOT NULL CHECK (market = ANY (ARRAY['china_list'::text, 'kenya_market'::text])),
+  currency_code text NOT NULL CHECK (currency_code = ANY (ARRAY['USD'::text, 'KES'::text, 'CNY'::text])),
+  list_price_per_bale numeric NOT NULL,
+  valid_from date NOT NULL,
+  valid_to date,
+  created_by uuid,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_by uuid,
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  organization_id uuid NOT NULL,
+  CONSTRAINT sku_price_reference_pkey PRIMARY KEY (id),
+  CONSTRAINT sku_price_reference_sku_id_fkey FOREIGN KEY (sku_id) REFERENCES public.skus(id),
+  CONSTRAINT sku_price_reference_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
+  CONSTRAINT sku_price_reference_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT sku_price_reference_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
 );
-
--- =====================
--- inventory_movements
--- =====================
-CREATE TABLE public.inventory_movements (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  bale_id uuid NOT NULL REFERENCES public.bales(id),
-  warehouse_id uuid REFERENCES public.warehouses(id),
-  movement_type text NOT NULL CHECK (movement_type IN ('in','out','adjustment')),
-  related_shipment_id uuid REFERENCES public.shipments(id),
-  related_deal_id uuid REFERENCES public.deals(id),
-  movement_reason text,
-  quantity int NOT NULL DEFAULT 1,
-  movement_date timestamptz NOT NULL DEFAULT now(),
-  is_test boolean NOT NULL DEFAULT false,
-  created_by uuid REFERENCES auth.users(id),
-  created_at timestamptz NOT NULL DEFAULT now(),
-  updated_by uuid REFERENCES auth.users(id),
-  updated_at timestamptz NOT NULL DEFAULT now()
+CREATE TABLE public.skus (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  sku_code text NOT NULL UNIQUE,
+  name text NOT NULL,
+  category text NOT NULL CHECK (category = ANY (ARRAY['kids_wear'::text, 'ladies_wear'::text, 'mens_wear'::text, 'home_living'::text, 'bags_accessories'::text, 'premium_creme'::text])),
+  subcategory text,
+  grade_default text CHECK (grade_default = ANY (ARRAY['standard'::text, 'premium'::text, 'extra_premium'::text, 'super_premium'::text, 'grade_one'::text, 'grade_b'::text, 'creme'::text, 'mixed'::text, 'new'::text])),
+  default_bale_weight_kg numeric,
+  default_pieces_per_bale text,
+  is_active boolean NOT NULL DEFAULT true,
+  created_by uuid,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_by uuid,
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  organization_id uuid NOT NULL,
+  CONSTRAINT skus_pkey PRIMARY KEY (id),
+  CONSTRAINT skus_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
+  CONSTRAINT skus_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT skus_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
 );
-
--- =====
--- bills
--- =====
-CREATE TABLE public.bills (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  bill_number text NOT NULL UNIQUE,
-  company_id uuid REFERENCES public.companies(id),
-  shipment_id uuid REFERENCES public.shipments(id),
-  issue_date date NOT NULL,
-  due_date date,
-  amount numeric(14,2) NOT NULL,
-  currency_code text CHECK (currency_code IN ('USD','KES','CNY')),
-  fx_rate_id uuid REFERENCES public.daily_fx_rates(id),
-  amount_reporting_currency numeric(14,2),
-  status text NOT NULL CHECK (status IN ('draft','open','partial','paid','cancelled')) DEFAULT 'draft',
-  notes text,
-  is_test boolean NOT NULL DEFAULT false,
-  created_by uuid REFERENCES auth.users(id),
-  created_at timestamptz NOT NULL DEFAULT now(),
-  updated_by uuid REFERENCES auth.users(id),
-  updated_at timestamptz NOT NULL DEFAULT now()
+CREATE TABLE public.warehouses (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  name text NOT NULL,
+  code text NOT NULL UNIQUE,
+  location text,
+  is_active boolean NOT NULL DEFAULT true,
+  created_by uuid,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_by uuid,
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  organization_id uuid NOT NULL,
+  CONSTRAINT warehouses_pkey PRIMARY KEY (id),
+  CONSTRAINT warehouses_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
+  CONSTRAINT warehouses_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT warehouses_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
 );
-
--- ===============
--- activity_logs
--- ===============
-CREATE TABLE public.activity_logs (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id uuid NOT NULL REFERENCES auth.users(id),
-  entity_type text NOT NULL,
-  entity_id uuid,
-  action text NOT NULL,
-  old_values jsonb,
-  new_values jsonb,
-  is_test boolean NOT NULL DEFAULT false,
-  created_at timestamptz NOT NULL DEFAULT now()
-);
-

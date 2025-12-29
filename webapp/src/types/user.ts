@@ -11,6 +11,7 @@ export interface UpdateUserRequest {
   last_name?: string | null;
   full_name?: string; // Deprecated, kept for backward compatibility
   role?: UserRole;
+  organization_id?: string | null; // Only Super Administrator can change this
   default_warehouse_id?: string | null;
   preferred_supply_currency?: CurrencyCode;
   preferred_sales_currency?: CurrencyCode;

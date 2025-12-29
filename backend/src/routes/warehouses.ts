@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
 import path from 'path';
 import { authenticateUser, authorizeRoles } from '../middleware/auth';
+import { addOrganizationFilter, getUserOrganizationId } from '../utils/organizationFilter';
 
 // Load environment variables
 const envPath = path.resolve(__dirname, '../../.env');
@@ -33,6 +34,8 @@ router.get('/', authenticateUser, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const { active_only } = req.query;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
 
     let query = supabase
       .from('warehouses')
@@ -44,6 +47,7 @@ router.get('/', authenticateUser, async (req: Request, res: Response) => {
       query = query.eq('is_active', true);
     }
 
+    query = addOrganizationFilter(query, userRole, userOrgId);
     const { data, error } = await query;
 
     if (error) throw error;
@@ -68,12 +72,16 @@ router.get('/:id', authenticateUser, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const { id } = req.params;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
 
-    const { data, error } = await supabase
+    let query = supabase
       .from('warehouses')
       .select('*')
-      .eq('id', id)
-      .single();
+      .eq('id', id);
+    
+    query = addOrganizationFilter(query, userRole, userOrgId);
+    const { data, error } = await query.single();
 
     if (error) throw error;
 
@@ -93,7 +101,7 @@ router.get('/:id', authenticateUser, async (req: Request, res: Response) => {
 });
 
 // Create warehouse (admin/manager only)
-router.post('/', authenticateUser, authorizeRoles(['admin', 'manager']), async (req: Request, res: Response) => {
+router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager']), async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const userId = req.user!.id;
@@ -155,7 +163,7 @@ router.post('/', authenticateUser, authorizeRoles(['admin', 'manager']), async (
 });
 
 // Update warehouse (admin/manager only)
-router.patch('/:id', authenticateUser, authorizeRoles(['admin', 'manager']), async (req: Request, res: Response) => {
+router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager']), async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const userId = req.user!.id;
@@ -216,7 +224,7 @@ router.patch('/:id', authenticateUser, authorizeRoles(['admin', 'manager']), asy
 });
 
 // Delete warehouse (admin only - soft delete by setting is_active to false)
-router.delete('/:id', authenticateUser, authorizeRoles(['admin']), async (req: Request, res: Response) => {
+router.delete('/:id', authenticateUser, authorizeRoles(['Administrator']), async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const userId = req.user!.id;

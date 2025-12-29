@@ -44,59 +44,92 @@ async function fetchAndStoreTodayRates(): Promise<boolean> {
     const supabase = getSupabaseClient();
     const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
 
-    // Check if today's rate already exists (FX rates are global, no test mode separation)
-    const { data: existingRate, error: checkError } = await supabase
+    // Check if today's rates already exist
+    const { data: existingRates, error: checkError } = await supabase
       .from('daily_fx_rates')
-      .select('id')
-      .eq('rate_date', today)
-      .single();
+      .select('currency_code')
+      .eq('rate_date', today);
 
     if (checkError && checkError.code !== 'PGRST116') {
       // PGRST116 means no rows found, which is expected if rate doesn't exist
-      console.error('Error checking for existing rate:', checkError);
+      console.error('Error checking for existing rates:', checkError);
       return false;
     }
 
-    if (existingRate) {
-      console.log(`FX rate for today (${today}) already exists. Skipping fetch.`);
-      return true; // Rate already exists, consider this successful
+    if (existingRates && existingRates.length > 0) {
+      console.log(`FX rates for today (${today}) already exist. Skipping fetch.`);
+      return true; // Rates already exist, consider this successful
     }
 
-    // Fetch rates from API
-    const rates = await fetchExchangeRates();
-    if (!rates) {
-      console.error('Failed to fetch exchange rates from API');
+    // Get available currencies (excluding USD)
+    const { data: currencies, error: currenciesError } = await supabase
+      .from('currencies')
+      .select('code')
+      .neq('code', 'USD')
+      .order('code', { ascending: true });
+
+    if (currenciesError) {
+      console.error('Error fetching currencies:', currenciesError);
       return false;
     }
 
-    // At least one rate must be available
-    if (!rates.usd_to_kes && !rates.usd_to_cny && !rates.kes_to_cny) {
-      console.error('No exchange rates available from API');
+    if (!currencies || currencies.length === 0) {
+      console.warn('No currencies configured. Skipping FX rate fetch.');
       return false;
     }
 
-    // Store in database (FX rates are global, no is_test column needed)
-    // Note: If your schema has is_test column, you can set it to false or null
-    // but ideally FX rates should be shared across test and live modes
+    const currencyCodes = currencies.map(c => c.code);
+
+    // Fetch rates from API for all available currencies
+    const rates = await fetchExchangeRates(currencyCodes);
+    if (!rates || Object.keys(rates).length === 0) {
+      console.error('Failed to fetch exchange rates from API or no rates returned');
+      return false;
+    }
+
+    // Prepare rates to insert (including USD = 1.0)
+    const ratesToInsert: Array<{
+      rate_date: string;
+      currency_code: string;
+      value: number;
+      created_by: null;
+      updated_by: null;
+    }> = [];
+
+    // Add USD = 1.0
+    ratesToInsert.push({
+      rate_date: today,
+      currency_code: 'USD',
+      value: 1.0,
+      created_by: null,
+      updated_by: null,
+    });
+
+    // Add other currencies from API (rounded to 6 decimal places)
+    for (const [code, rate] of Object.entries(rates)) {
+      if (code !== 'USD' && rate !== null && rate !== undefined) {
+        ratesToInsert.push({
+          rate_date: today,
+          currency_code: code,
+          value: roundCurrency(rate, 6),
+          created_by: null,
+          updated_by: null,
+        });
+      }
+    }
+
+    // Insert all rates
     const { data, error } = await supabase
       .from('daily_fx_rates')
-      .insert({
-        rate_date: today,
-        usd_to_kes: rates.usd_to_kes ? roundCurrency(rates.usd_to_kes, 6) : null,
-        usd_to_cny: rates.usd_to_cny ? roundCurrency(rates.usd_to_cny, 6) : null,
-        kes_to_cny: rates.kes_to_cny ? roundCurrency(rates.kes_to_cny, 6) : null,
-        created_by: null, // System-generated
-        updated_by: null,
-      })
-      .select()
-      .single();
+      .insert(ratesToInsert)
+      .select();
 
     if (error) {
-      console.error('Error storing FX rate:', error);
+      console.error('Error storing FX rates:', error);
       return false;
     }
 
-    console.log(`✅ Successfully fetched and stored FX rates for ${today}`);
+    console.log(`✅ Successfully fetched and stored ${ratesToInsert.length} FX rates for ${today}`);
     return true;
   } catch (error: any) {
     console.error('Error in fetchAndStoreTodayRates:', error);

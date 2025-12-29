@@ -1,9 +1,11 @@
 --seed.sql for 254 Thrift Avenue
---Seeds currencies, base warehouse, sample SKUs, app settings, sample companies, and initial FX rates
---This seed file matches the current schema (v2) with companies, contacts, and all required audit fields
+--Seeds currencies, organizations, base warehouse, sample SKUs, app settings, sample companies, and initial FX rates
+--This seed file matches the current schema (v2) with companies, contacts, organizations, and all required audit fields
 --
 --Usage: Run this after creating the schema. All created_by/updated_by fields are set to NULL for seed data.
 --In production, these would typically reference a system user or the first admin user.
+--
+--NOTE: This seed file assumes multi-tenancy is enabled (migrations 006 and 007 have been run)
 
 -- ============================================
 -- CURRENCIES
@@ -15,18 +17,61 @@ INSERT INTO public.currencies (code, name, created_by, created_at, updated_by, u
 ON CONFLICT (code) DO NOTHING;
 
 -- ============================================
+-- ORGANIZATIONS
+-- ============================================
+--Default organization (created by migration 006, but ensure it exists)
+--Note: If migration 006 already created this, the ON CONFLICT will prevent duplicates
+INSERT INTO public.organizations (id, name, code, is_active, created_by, created_at, updated_by, updated_at) VALUES
+  (gen_random_uuid(), 'Default Organization', 'DEFAULT', true, NULL, now(), NULL, now())
+ON CONFLICT (code) DO NOTHING;
+
+--Get the default organization ID for use in other inserts
+--Note: In a real seed script, you might want to use a fixed UUID for the default org
+DO $$
+DECLARE
+  default_org_id uuid;
+BEGIN
+  SELECT id INTO default_org_id FROM public.organizations WHERE code = 'DEFAULT' LIMIT 1;
+  
+  -- Store in a temporary table or use in subsequent inserts
+  -- For now, we'll reference it directly in each INSERT
+END $$;
+
+-- ============================================
 -- WAREHOUSES
 -- ============================================
 --Base warehouse (Nairobi Main DC)
---Note: Store the warehouse ID for use in app_settings if needed
-INSERT INTO public.warehouses (id, name, code, location, is_active, created_by, created_at, updated_by, updated_at) VALUES
-  (gen_random_uuid(), 'Nairobi Main DC', 'NRB-01', 'Nairobi, Kenya', true, NULL, now(), NULL, now())
-ON CONFLICT (code) DO NOTHING;
+--Note: organization_id is required - uses default organization
+INSERT INTO public.warehouses (
+  id, 
+  name, 
+  code, 
+  location, 
+  is_active, 
+  organization_id,
+  created_by, 
+  created_at, 
+  updated_by, 
+  updated_at
+) 
+SELECT 
+  gen_random_uuid(), 
+  'Nairobi Main DC', 
+  'NRB-01', 
+  'Nairobi, Kenya', 
+  true,
+  (SELECT id FROM public.organizations WHERE code = 'DEFAULT' LIMIT 1),
+  NULL, 
+  now(), 
+  NULL, 
+  now()
+WHERE NOT EXISTS (SELECT 1 FROM public.warehouses WHERE code = 'NRB-01');
 
 -- ============================================
 -- APP SETTINGS
 -- ============================================
---Single row for application-wide settings
+--Single row per organization for application-wide settings
+--Note: organization_id is required and must be unique per organization
 INSERT INTO public.app_settings (
   id, 
   brand_name, 
@@ -37,11 +82,13 @@ INSERT INTO public.app_settings (
   default_supply_currency, 
   default_sales_currency,
   invoice_footer_text,
+  organization_id,
   created_by,
   created_at,
   updated_by,
   updated_at
-) VALUES (
+) 
+SELECT 
   gen_random_uuid(),
   '254 Thrift Avenue',
   '#1A1A1A',
@@ -51,12 +98,15 @@ INSERT INTO public.app_settings (
   'USD',
   'KES',
   'Thank you for your business!',
+  (SELECT id FROM public.organizations WHERE code = 'DEFAULT' LIMIT 1),
   NULL,
   now(),
   NULL,
   now()
-)
-ON CONFLICT DO NOTHING;
+WHERE NOT EXISTS (
+  SELECT 1 FROM public.app_settings 
+  WHERE organization_id = (SELECT id FROM public.organizations WHERE code = 'DEFAULT' LIMIT 1)
+);
 
 -- ============================================
 -- SKUs (Sample Product Catalog)
@@ -71,17 +121,24 @@ INSERT INTO public.skus (
   default_bale_weight_kg, 
   default_pieces_per_bale,
   is_active,
+  organization_id,
   created_by,
   created_at,
   updated_by,
   updated_at
-) VALUES
-  (gen_random_uuid(), 'CHD-LIGHT', 'Children Light Mix', 'kids_wear', 'Light Wear', 'extra_premium', 45.00, '450-500', true, NULL, now(), NULL, now()),
-  (gen_random_uuid(), 'LAD-JEANS', 'Ladies Jeans Pants', 'ladies_wear', 'Jeans', 'extra_premium', 45.00, '100-150', true, NULL, now(), NULL, now()),
-  (gen_random_uuid(), 'MEN-SHIRTS', 'Mens Cotton Shirts', 'mens_wear', 'Shirts', 'premium', 45.00, '250-300', true, NULL, now(), NULL, now()),
-  (gen_random_uuid(), 'HM-CURTAINS', 'Curtains & Drapes', 'home_living', 'Curtains', 'extra_premium', 45.00, '60-70', true, NULL, now(), NULL, now()),
-  (gen_random_uuid(), 'BAG-MIX', 'Mixed Bags', 'bags_accessories', 'Bags', 'extra_premium', 45.00, 'Varies', true, NULL, now(), NULL, now()),
-  (gen_random_uuid(), 'CREME-TOWEL', 'CREME Bath Towels', 'premium_creme', 'Towels', 'creme', 45.00, '48', true, NULL, now(), NULL, now())
+) 
+SELECT
+  gen_random_uuid(), 'CHD-LIGHT', 'Children Light Mix', 'kids_wear', 'Light Wear', 'extra_premium', 45.00, '450-500', true, (SELECT id FROM public.organizations WHERE code = 'DEFAULT' LIMIT 1), NULL, now(), NULL, now()
+UNION ALL SELECT
+  gen_random_uuid(), 'LAD-JEANS', 'Ladies Jeans Pants', 'ladies_wear', 'Jeans', 'extra_premium', 45.00, '100-150', true, (SELECT id FROM public.organizations WHERE code = 'DEFAULT' LIMIT 1), NULL, now(), NULL, now()
+UNION ALL SELECT
+  gen_random_uuid(), 'MEN-SHIRTS', 'Mens Cotton Shirts', 'mens_wear', 'Shirts', 'premium', 45.00, '250-300', true, (SELECT id FROM public.organizations WHERE code = 'DEFAULT' LIMIT 1), NULL, now(), NULL, now()
+UNION ALL SELECT
+  gen_random_uuid(), 'HM-CURTAINS', 'Curtains & Drapes', 'home_living', 'Curtains', 'extra_premium', 45.00, '60-70', true, (SELECT id FROM public.organizations WHERE code = 'DEFAULT' LIMIT 1), NULL, now(), NULL, now()
+UNION ALL SELECT
+  gen_random_uuid(), 'BAG-MIX', 'Mixed Bags', 'bags_accessories', 'Bags', 'extra_premium', 45.00, 'Varies', true, (SELECT id FROM public.organizations WHERE code = 'DEFAULT' LIMIT 1), NULL, now(), NULL, now()
+UNION ALL SELECT
+  gen_random_uuid(), 'CREME-TOWEL', 'CREME Bath Towels', 'premium_creme', 'Towels', 'creme', 45.00, '48', true, (SELECT id FROM public.organizations WHERE code = 'DEFAULT' LIMIT 1), NULL, now(), NULL, now()
 ON CONFLICT (sku_code) DO NOTHING;
 
 -- ============================================
@@ -95,6 +152,7 @@ INSERT INTO public.sku_price_reference (
   currency_code, 
   list_price_per_bale, 
   valid_from,
+  organization_id,
   created_by,
   created_at,
   updated_by,
@@ -107,6 +165,7 @@ SELECT
   'USD', 
   100.00, 
   CURRENT_DATE,
+  (SELECT id FROM public.organizations WHERE code = 'DEFAULT' LIMIT 1),
   NULL,
   now(),
   NULL,
@@ -123,6 +182,7 @@ INSERT INTO public.sku_price_reference (
   currency_code, 
   list_price_per_bale, 
   valid_from,
+  organization_id,
   created_by,
   created_at,
   updated_by,
@@ -135,6 +195,7 @@ SELECT
   'KES', 
   25000.00, 
   CURRENT_DATE,
+  (SELECT id FROM public.organizations WHERE code = 'DEFAULT' LIMIT 1),
   NULL,
   now(),
   NULL,
@@ -164,11 +225,13 @@ INSERT INTO public.companies (
   default_currency,
   is_active,
   is_test,
+  organization_id,
   created_by,
   created_at,
   updated_by,
   updated_at
-) VALUES (
+) 
+SELECT
   gen_random_uuid(),
   'Guangzhou Textile Export Co.',
   true,  -- is_supplier
@@ -185,12 +248,12 @@ INSERT INTO public.companies (
   'USD',
   true,
   false,
+  (SELECT id FROM public.organizations WHERE code = 'DEFAULT' LIMIT 1),
   NULL,
   now(),
   NULL,
   now()
-)
-ON CONFLICT DO NOTHING;
+WHERE NOT EXISTS (SELECT 1 FROM public.companies WHERE name = 'Guangzhou Textile Export Co.');
 
 --Sample buyer company
 INSERT INTO public.companies (
@@ -209,11 +272,13 @@ INSERT INTO public.companies (
   default_currency,
   is_active,
   is_test,
+  organization_id,
   created_by,
   created_at,
   updated_by,
   updated_at
-) VALUES (
+) 
+SELECT
   gen_random_uuid(),
   'Nairobi Retail Distributors',
   false, -- is_supplier
@@ -229,12 +294,12 @@ INSERT INTO public.companies (
   'KES',
   true,
   false,
+  (SELECT id FROM public.organizations WHERE code = 'DEFAULT' LIMIT 1),
   NULL,
   now(),
   NULL,
   now()
-)
-ON CONFLICT DO NOTHING;
+WHERE NOT EXISTS (SELECT 1 FROM public.companies WHERE name = 'Nairobi Retail Distributors');
 
 --Sample company that is both supplier and buyer
 INSERT INTO public.companies (
@@ -253,11 +318,13 @@ INSERT INTO public.companies (
   default_currency,
   is_active,
   is_test,
+  organization_id,
   created_by,
   created_at,
   updated_by,
   updated_at
-) VALUES (
+) 
+SELECT
   gen_random_uuid(),
   'East Africa Trading Partners',
   true,  -- is_supplier
@@ -273,12 +340,12 @@ INSERT INTO public.companies (
   'KES',
   true,
   false,
+  (SELECT id FROM public.organizations WHERE code = 'DEFAULT' LIMIT 1),
   NULL,
   now(),
   NULL,
   now()
-)
-ON CONFLICT DO NOTHING;
+WHERE NOT EXISTS (SELECT 1 FROM public.companies WHERE name = 'East Africa Trading Partners');
 
 -- ============================================
 -- CONTACTS (Sample Contacts for Companies)
@@ -294,6 +361,7 @@ INSERT INTO public.contacts (
   is_primary,
   is_active,
   is_test,
+  organization_id,
   created_by,
   created_at,
   updated_by,
@@ -309,6 +377,7 @@ SELECT
   true,
   true,
   false,
+  (SELECT id FROM public.organizations WHERE code = 'DEFAULT' LIMIT 1),
   NULL,
   now(),
   NULL,
@@ -329,6 +398,7 @@ INSERT INTO public.contacts (
   is_primary,
   is_active,
   is_test,
+  organization_id,
   created_by,
   created_at,
   updated_by,
@@ -344,6 +414,7 @@ SELECT
   true,
   true,
   false,
+  (SELECT id FROM public.organizations WHERE code = 'DEFAULT' LIMIT 1),
   NULL,
   now(),
   NULL,
@@ -364,6 +435,7 @@ INSERT INTO public.contacts (
   is_primary,
   is_active,
   is_test,
+  organization_id,
   created_by,
   created_at,
   updated_by,
@@ -379,6 +451,7 @@ SELECT
   true,
   true,
   false,
+  (SELECT id FROM public.organizations WHERE code = 'DEFAULT' LIMIT 1),
   NULL,
   now(),
   NULL,

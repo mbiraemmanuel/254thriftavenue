@@ -38,8 +38,8 @@ import {
 import apiClient from '../../services/apiClient';
 import { useAuth } from '../../contexts/AuthContext';
 import { User, UpdateUserRequest } from '../../types/user';
-import { CurrencyCode, UserRole } from '../../types/profile';
-import { CURRENCIES } from '../../types/appSettings';
+import { UserRole } from '../../types/profile';
+import { useCurrencies } from '../../hooks/useCurrencies';
 import toast from 'react-hot-toast';
 
 interface Warehouse {
@@ -56,17 +56,22 @@ interface UserWithEmail extends User {
 
 const UsersPage: React.FC = () => {
   const { profile } = useAuth();
+  const { currencies, loading: currenciesLoading } = useCurrencies();
   const [users, setUsers] = useState<UserWithEmail[]>([]);
   const [loading, setLoading] = useState(true);
   const [editingUser, setEditingUser] = useState<UserWithEmail | null>(null);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [organizations, setOrganizations] = useState<Array<{ id: string; name: string; code: string }>>([]);
+  const [superAdminConfirmOpen, setSuperAdminConfirmOpen] = useState(false);
+  const [pendingUpdate, setPendingUpdate] = useState<UpdateUserRequest | null>(null);
   const [editFormData, setEditFormData] = useState<UpdateUserRequest>({
     first_name: '',
     middle_initial: '',
     last_name: '',
-    role: 'viewer',
+    role: 'Viewer',
+    organization_id: '',
     default_warehouse_id: '',
     preferred_supply_currency: 'USD',
     preferred_sales_currency: 'KES',
@@ -75,9 +80,10 @@ const UsersPage: React.FC = () => {
   });
 
   useEffect(() => {
-    if (profile?.role === 'admin') {
+    if (profile?.role === 'Administrator' || profile?.role === 'Super Administrator') {
       loadUsers();
       loadWarehouses();
+      loadOrganizations();
     }
   }, [profile]);
 
@@ -114,6 +120,17 @@ const UsersPage: React.FC = () => {
     }
   };
 
+  const loadOrganizations = async () => {
+    try {
+      if (profile?.role === 'Super Administrator') {
+        const response = await apiClient.get('/api/organizations');
+        setOrganizations(response.data.data || []);
+      }
+    } catch (error: any) {
+      console.error('Error loading organizations:', error);
+    }
+  };
+
   const handleToggleTestMode = async (userId: string, currentValue: boolean) => {
     try {
       const response = await apiClient.patch(`/api/users/${userId}/test-mode`, {
@@ -142,6 +159,7 @@ const UsersPage: React.FC = () => {
       middle_initial: user.middle_initial || '',
       last_name: user.last_name || '',
       role: user.role,
+      organization_id: user.organization_id || '',
       default_warehouse_id: user.default_warehouse_id || '',
       preferred_supply_currency: user.preferred_supply_currency || 'USD',
       preferred_sales_currency: user.preferred_sales_currency || 'KES',
@@ -167,7 +185,28 @@ const UsersPage: React.FC = () => {
       if (editFormData.last_name !== (editingUser.last_name || '')) {
         updateData.last_name = editFormData.last_name || null;
       }
+      // Role change validation
       if (editFormData.role !== editingUser.role) {
+        const isElevatingToSuperAdmin = editFormData.role === 'Super Administrator';
+        const isAdmin = profile?.role === 'Administrator';
+        const isSuperAdmin = profile?.role === 'Super Administrator';
+        const isChangingSelf = editingUser.id === profile?.id;
+        
+        // Admins cannot elevate anyone (including themselves) to Super Administrator
+        if (isAdmin && isElevatingToSuperAdmin) {
+          toast.error('Admins cannot elevate users to Super Administrator role');
+          setSaving(false);
+          return;
+        }
+        
+        // Super admins need confirmation when elevating to Super Administrator
+        if (isSuperAdmin && isElevatingToSuperAdmin && editingUser.role !== 'Super Administrator') {
+          setPendingUpdate({ ...updateData, role: editFormData.role });
+          setSuperAdminConfirmOpen(true);
+          setSaving(false);
+          return;
+        }
+        
         updateData.role = editFormData.role;
       }
       if (editFormData.default_warehouse_id !== (editingUser.default_warehouse_id || '')) {
@@ -184,6 +223,16 @@ const UsersPage: React.FC = () => {
       }
       if (editFormData.test_mode_enabled !== editingUser.test_mode_enabled) {
         updateData.test_mode_enabled = editFormData.test_mode_enabled;
+      }
+      // Only super administrators can change organization_id
+      if (profile?.role === 'Super Administrator' && editFormData.organization_id !== (editingUser.organization_id || '')) {
+        updateData.organization_id = editFormData.organization_id || null;
+      }
+      // Admins cannot change organization
+      if (profile?.role === 'Administrator' && editFormData.organization_id !== (editingUser.organization_id || '')) {
+        toast.error('Admins cannot change user organization');
+        setSaving(false);
+        return;
       }
 
       if (Object.keys(updateData).length === 0) {
@@ -213,19 +262,80 @@ const UsersPage: React.FC = () => {
     setEditingUser(null);
   };
 
+  const handleSuperAdminConfirm = async () => {
+    if (!editingUser || !pendingUpdate) return;
+    
+    try {
+      setSaving(true);
+      // Build complete update data including all other changes
+      const completeUpdate: UpdateUserRequest = { ...pendingUpdate };
+      
+      // Add other fields that might have changed
+      if (editFormData.first_name !== (editingUser.first_name || '')) {
+        completeUpdate.first_name = editFormData.first_name || null;
+      }
+      if (editFormData.middle_initial !== (editingUser.middle_initial || '')) {
+        completeUpdate.middle_initial = editFormData.middle_initial || null;
+      }
+      if (editFormData.last_name !== (editingUser.last_name || '')) {
+        completeUpdate.last_name = editFormData.last_name || null;
+      }
+      if (editFormData.default_warehouse_id !== (editingUser.default_warehouse_id || '')) {
+        completeUpdate.default_warehouse_id = editFormData.default_warehouse_id || null;
+      }
+      if (editFormData.preferred_supply_currency !== editingUser.preferred_supply_currency) {
+        completeUpdate.preferred_supply_currency = editFormData.preferred_supply_currency;
+      }
+      if (editFormData.preferred_sales_currency !== editingUser.preferred_sales_currency) {
+        completeUpdate.preferred_sales_currency = editFormData.preferred_sales_currency;
+      }
+      if (editFormData.preferred_reporting_currency !== editingUser.preferred_reporting_currency) {
+        completeUpdate.preferred_reporting_currency = editFormData.preferred_reporting_currency;
+      }
+      if (editFormData.test_mode_enabled !== editingUser.test_mode_enabled) {
+        completeUpdate.test_mode_enabled = editFormData.test_mode_enabled;
+      }
+      if (profile?.role === 'Super Administrator' && editFormData.organization_id !== (editingUser.organization_id || '')) {
+        completeUpdate.organization_id = editFormData.organization_id || null;
+      }
+      
+      const response = await apiClient.patch(`/api/users/${editingUser.id}`, completeUpdate);
+
+      if (response.data.success) {
+        toast.success('User elevated to Super Administrator successfully');
+        await loadUsers(); // Reload users list
+        setEditDialogOpen(false);
+        setEditingUser(null);
+        setSuperAdminConfirmOpen(false);
+        setPendingUpdate(null);
+      }
+    } catch (error: any) {
+      console.error('Error updating user:', error);
+      toast.error(error.response?.data?.error?.message || 'Failed to update user');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSuperAdminCancel = () => {
+    setSuperAdminConfirmOpen(false);
+    setPendingUpdate(null);
+    setSaving(false);
+  };
+
   const handleEditChange = (field: keyof UpdateUserRequest, value: any) => {
     setEditFormData(prev => ({ ...prev, [field]: value }));
   };
 
   const getRoleColor = (role: string) => {
     switch (role) {
-      case 'admin':
+      case 'Administrator':
         return 'error';
-      case 'manager':
+      case 'Manager':
         return 'warning';
-      case 'accountant':
+      case 'Accountant':
         return 'info';
-      case 'warehouse_staff':
+      case 'Warehouse Staff':
         return 'success';
       default:
         return 'default';
@@ -244,13 +354,27 @@ const UsersPage: React.FC = () => {
     return user.full_name || user.email || 'Unnamed User';
   };
 
-  const roles: UserRole[] = ['admin', 'manager', 'warehouse_staff', 'accountant', 'viewer'];
+  const allRoles: UserRole[] = ['Administrator', 'Manager', 'Warehouse Staff', 'Accountant', 'Viewer', 'Super Administrator'];
+  
+  // Filter roles based on current user's permissions
+  const getAvailableRoles = (): UserRole[] => {
+    if (profile?.role === 'Super Administrator') {
+      return allRoles; // Super admins can assign any role
+    }
+    if (profile?.role === 'Administrator') {
+      // Admins can assign any role except Super Administrator
+      return allRoles.filter(role => role !== 'Super Administrator');
+    }
+    return [];
+  };
+  
+  const roles = getAvailableRoles();
 
-  if (profile?.role !== 'admin') {
+  if (profile?.role !== 'Administrator' && profile?.role !== 'Super Administrator') {
     return (
       <Box>
         <Alert severity="error">
-          You do not have permission to access this page. Admin access required.
+          You do not have permission to access this page. Admin or super administrator access required.
         </Alert>
       </Box>
     );
@@ -280,6 +404,7 @@ const UsersPage: React.FC = () => {
                 <TableCell><strong>Name</strong></TableCell>
                 <TableCell><strong>Email</strong></TableCell>
                 <TableCell><strong>Role</strong></TableCell>
+                <TableCell><strong>Organization</strong></TableCell>
                 <TableCell><strong>Test Mode</strong></TableCell>
                 <TableCell><strong>Supply Currency</strong></TableCell>
                 <TableCell><strong>Sales Currency</strong></TableCell>
@@ -290,7 +415,7 @@ const UsersPage: React.FC = () => {
             <TableBody>
               {users.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={8} align="center">
+                  <TableCell colSpan={9} align="center">
                     <Typography variant="body2" color="text.secondary">
                       No users found
                     </Typography>
@@ -301,7 +426,7 @@ const UsersPage: React.FC = () => {
                   <TableRow key={user.id}>
                     <TableCell>
                       <Box display="flex" alignItems="center" gap={1}>
-                        {user.role === 'admin' ? (
+                        {user.role === 'Administrator' || user.role === 'Super Administrator' ? (
                           <AdminIcon fontSize="small" color="error" />
                         ) : (
                           <PersonIcon fontSize="small" />
@@ -322,6 +447,11 @@ const UsersPage: React.FC = () => {
                         color={getRoleColor(user.role)}
                         size="small"
                       />
+                    </TableCell>
+                    <TableCell>
+                      <Typography variant="body2">
+                        {(user as any).organization?.name || user.organization_id || 'N/A'}
+                      </Typography>
                     </TableCell>
                     <TableCell>
                       <Tooltip title={user.test_mode_enabled ? 'Test Mode Enabled' : 'Test Mode Disabled'}>
@@ -423,7 +553,7 @@ const UsersPage: React.FC = () => {
                     >
                       {roles.map((role) => (
                         <MenuItem key={role} value={role}>
-                          {role.charAt(0).toUpperCase() + role.slice(1).replace('_', ' ')}
+                          {role}
                         </MenuItem>
                       ))}
                     </Select>
@@ -432,6 +562,29 @@ const UsersPage: React.FC = () => {
                     </Typography>
                   </FormControl>
                 </Grid>
+
+                {profile?.role === 'Super Administrator' && (
+                  <Grid item xs={12} md={6}>
+                    <FormControl fullWidth>
+                      <InputLabel>Organization</InputLabel>
+                      <Select
+                        value={editFormData.organization_id || ''}
+                        label="Organization"
+                        onChange={(e) => handleEditChange('organization_id', e.target.value)}
+                      >
+                        <MenuItem value="">None</MenuItem>
+                        {organizations.map((org) => (
+                          <MenuItem key={org.id} value={org.id}>
+                            {org.name} ({org.code})
+                          </MenuItem>
+                        ))}
+                      </Select>
+                      <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5 }}>
+                        User's organization assignment (super admin only)
+                      </Typography>
+                    </FormControl>
+                  </Grid>
+                )}
 
                 {/* Preferences Section */}
                 <Grid item xs={12}>
@@ -478,11 +631,15 @@ const UsersPage: React.FC = () => {
                       label="Preferred Supply Currency"
                       onChange={(e) => handleEditChange('preferred_supply_currency', e.target.value)}
                     >
-                      {CURRENCIES.map((currency) => (
-                        <MenuItem key={currency.value} value={currency.value}>
-                          {currency.label}
-                        </MenuItem>
-                      ))}
+                      {currencies.length === 0 ? (
+                        <MenuItem disabled>No currencies available</MenuItem>
+                      ) : (
+                        currencies.map((currency) => (
+                          <MenuItem key={currency.code} value={currency.code}>
+                            {currency.code} - {currency.name}
+                          </MenuItem>
+                        ))
+                      )}
                     </Select>
                   </FormControl>
                 </Grid>
@@ -494,12 +651,17 @@ const UsersPage: React.FC = () => {
                       value={editFormData.preferred_sales_currency || 'KES'}
                       label="Preferred Sales Currency"
                       onChange={(e) => handleEditChange('preferred_sales_currency', e.target.value)}
+                      disabled={currencies.length === 0 || currenciesLoading}
                     >
-                      {CURRENCIES.map((currency) => (
-                        <MenuItem key={currency.value} value={currency.value}>
-                          {currency.label}
-                        </MenuItem>
-                      ))}
+                      {currencies.length === 0 ? (
+                        <MenuItem disabled>No currencies available</MenuItem>
+                      ) : (
+                        currencies.map((currency) => (
+                          <MenuItem key={currency.code} value={currency.code}>
+                            {currency.code} - {currency.name}
+                          </MenuItem>
+                        ))
+                      )}
                     </Select>
                   </FormControl>
                 </Grid>
@@ -511,12 +673,17 @@ const UsersPage: React.FC = () => {
                       value={editFormData.preferred_reporting_currency || 'USD'}
                       label="Preferred Reporting Currency"
                       onChange={(e) => handleEditChange('preferred_reporting_currency', e.target.value)}
+                      disabled={currencies.length === 0 || currenciesLoading}
                     >
-                      {CURRENCIES.map((currency) => (
-                        <MenuItem key={currency.value} value={currency.value}>
-                          {currency.label}
-                        </MenuItem>
-                      ))}
+                      {currencies.length === 0 ? (
+                        <MenuItem disabled>No currencies available</MenuItem>
+                      ) : (
+                        currencies.map((currency) => (
+                          <MenuItem key={currency.code} value={currency.code}>
+                            {currency.code} - {currency.name}
+                          </MenuItem>
+                        ))
+                      )}
                     </Select>
                   </FormControl>
                 </Grid>
@@ -559,6 +726,35 @@ const UsersPage: React.FC = () => {
             disabled={saving}
           >
             {saving ? 'Saving...' : 'Save Changes'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Super Admin Elevation Confirmation Dialog */}
+      <Dialog open={superAdminConfirmOpen} onClose={handleSuperAdminCancel}>
+        <DialogTitle>
+          Confirm Super Administrator Elevation
+        </DialogTitle>
+        <DialogContent>
+          <Typography>
+            Are you sure you want to elevate <strong>{editingUser ? getUserDisplayName(editingUser) : 'this user'}</strong> to Super Administrator?
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+            Super administrators have full access to all organizations and can manage all users and settings.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={handleSuperAdminCancel} disabled={saving}>
+            Cancel
+          </Button>
+          <Button
+            onClick={handleSuperAdminConfirm}
+            variant="contained"
+            color="primary"
+            disabled={saving}
+            startIcon={<SaveIcon />}
+          >
+            {saving ? 'Elevating...' : 'Confirm Elevation'}
           </Button>
         </DialogActions>
       </Dialog>

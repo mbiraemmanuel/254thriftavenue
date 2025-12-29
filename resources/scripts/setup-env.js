@@ -40,7 +40,7 @@ function logInfo(message) {
 }
 
 // Paths
-const rootDir = path.resolve(__dirname, '..');
+const rootDir = path.resolve(__dirname, '../..');
 const rootEnvPath = path.join(rootDir, '.env');
 const webEnvPath = path.join(rootDir, 'webapp', '.env.local');
 

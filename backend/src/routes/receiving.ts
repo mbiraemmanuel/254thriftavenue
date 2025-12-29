@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
 import path from 'path';
 import { authenticateUser } from '../middleware/auth';
+import { addOrganizationFilter } from '../utils/organizationFilter';
 
 // Load environment variables
 const envPath = path.resolve(__dirname, '../../.env');
@@ -34,28 +35,35 @@ router.get('/container/:id', authenticateUser, async (req: Request, res: Respons
     const supabase = getSupabaseClient();
     const { id: containerId } = req.params;
     const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
 
     // Get container with lots
-    const { data: container, error: containerError } = await supabase
+    let containerQuery = supabase
       .from('containers')
       .select('*')
       .eq('id', containerId)
-      .eq('is_test', isTest)
-      .single();
+      .eq('is_test', isTest);
+    
+    containerQuery = addOrganizationFilter(containerQuery, userRole, userOrgId);
+    const { data: container, error: containerError } = await containerQuery.single();
 
     if (containerError) throw containerError;
 
     // Get lots for this container
-    const { data: lots, error: lotsError } = await supabase
+    let lotsQuery = supabase
       .from('container_sku_lots')
       .select('*')
       .eq('container_id', containerId)
       .eq('is_test', isTest);
+    
+    lotsQuery = addOrganizationFilter(lotsQuery, userRole, userOrgId);
+    const { data: lots, error: lotsError } = await lotsQuery;
 
     if (lotsError) throw lotsError;
 
     // Get bales for this container
-    const { data: bales, error: balesError } = await supabase
+    let balesQuery = supabase
       .from('bales')
       .select('*')
       .eq('container_id', containerId)

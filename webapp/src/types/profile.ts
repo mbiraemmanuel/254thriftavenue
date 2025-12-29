@@ -1,6 +1,9 @@
-export type UserRole = 'admin' | 'manager' | 'warehouse_staff' | 'accountant' | 'viewer';
+import { CurrencyCode } from './currency';
 
-export type CurrencyCode = 'USD' | 'KES' | 'CNY';
+// Re-export CurrencyCode for backward compatibility
+export type { CurrencyCode };
+
+export type UserRole = 'Administrator' | 'Manager' | 'Warehouse Staff' | 'Accountant' | 'Viewer' | 'Super Administrator';
 
 export interface Profile {
   id: string;
@@ -9,6 +12,12 @@ export interface Profile {
   last_name: string | null;
   full_name?: string | null; // Deprecated, kept for backward compatibility
   role: UserRole;
+  organization_id: string | null;
+  organization?: {
+    id: string;
+    name: string;
+    code: string;
+  } | null;
   default_warehouse_id: string | null;
   preferred_supply_currency: CurrencyCode;
   preferred_sales_currency: CurrencyCode;

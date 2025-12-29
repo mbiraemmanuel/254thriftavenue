@@ -3,9 +3,10 @@ import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
 import path from 'path';
 import { authenticateUser, authorizeRoles } from '../middleware/auth';
-import { getFXRateForDate } from '../utils/fxRateHelper';
+import { getFXRateForDate, getFXRateIdForDate } from '../utils/fxRateHelper';
 import { convertCurrency, roundCurrency } from '../utils/currency';
 import { CurrencyCode } from '../types/fx';
+import { addOrganizationFilter, getUserOrganizationId } from '../utils/organizationFilter';
 
 //Load environment variables
 const envPath = path.resolve(__dirname, '../../.env');
@@ -62,6 +63,8 @@ router.get('/', authenticateUser, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const { deal_type, stage, company_id, owner_user_id } = req.query;
 
     let query = supabase
@@ -88,9 +91,8 @@ router.get('/', authenticateUser, async (req: Request, res: Response) => {
       query = query.eq('owner_user_id', owner_user_id as string);
     }
 
-    query = query.order('created_at', { ascending: false });
-
-    const { data, error } = await query;
+    query = addOrganizationFilter(query, userRole, userOrgId);
+    const { data, error } = await query.order('created_at', { ascending: false });
 
     if (error) throw error;
 
@@ -164,7 +166,7 @@ router.get('/:id', authenticateUser, async (req: Request, res: Response) => {
 });
 
 //Create deal
-router.post('/', authenticateUser, authorizeRoles(['admin', 'manager']), async (req: Request, res: Response) => {
+router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager']), async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -196,7 +198,8 @@ router.post('/', authenticateUser, authorizeRoles(['admin', 'manager']), async (
 
     //Get FX rate for today or specified date
     const rateDate = close_date ? new Date(close_date) : new Date();
-    const fxRate = await getFXRateForDate(supabase, rateDate.toISOString().split('T')[0]);
+    const fxRate = await getFXRateForDate(rateDate.toISOString().split('T')[0]);
+    const fxRateId = await getFXRateIdForDate(rateDate.toISOString().split('T')[0]);
     
     let amountReportingCurrency = null;
     if (amount && currency_code && fxRate) {
@@ -222,7 +225,7 @@ router.post('/', authenticateUser, authorizeRoles(['admin', 'manager']), async (
         close_date,
         currency_code,
         amount: amount ? Number(amount) : null,
-        fx_rate_id: fxRate?.id || null,
+        fx_rate_id: fxRateId,
         amount_reporting_currency: amountReportingCurrency,
         source,
         notes,
@@ -249,7 +252,7 @@ router.post('/', authenticateUser, authorizeRoles(['admin', 'manager']), async (
 });
 
 //Update deal
-router.patch('/:id', authenticateUser, authorizeRoles(['admin', 'manager']), async (req: Request, res: Response) => {
+router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager']), async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -299,10 +302,11 @@ router.patch('/:id', authenticateUser, authorizeRoles(['admin', 'manager']), asy
       //Recalculate FX conversion if amount or currency changed
       if (amount && currencyCode) {
         const rateDate = closeDate ? new Date(closeDate) : new Date();
-        const fxRate = await getFXRateForDate(supabase, rateDate.toISOString().split('T')[0]);
+        const fxRate = await getFXRateForDate(rateDate.toISOString().split('T')[0]);
+        const fxRateId = await getFXRateIdForDate(rateDate.toISOString().split('T')[0]);
         
-        if (fxRate) {
-          updateData.fx_rate_id = fxRate.id;
+        if (fxRate && fxRateId) {
+          updateData.fx_rate_id = fxRateId;
           const amountReportingCurrency = convertCurrency(
             Number(amount),
             currencyCode as CurrencyCode,
@@ -337,7 +341,7 @@ router.patch('/:id', authenticateUser, authorizeRoles(['admin', 'manager']), asy
 });
 
 //Delete deal
-router.delete('/:id', authenticateUser, authorizeRoles(['admin', 'manager']), async (req: Request, res: Response) => {
+router.delete('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager']), async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -379,7 +383,7 @@ router.delete('/:id', authenticateUser, authorizeRoles(['admin', 'manager']), as
 });
 
 //Add deal line
-router.post('/:id/lines', authenticateUser, authorizeRoles(['admin', 'manager']), async (req: Request, res: Response) => {
+router.post('/:id/lines', authenticateUser, authorizeRoles(['Administrator', 'Manager']), async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -476,7 +480,7 @@ router.post('/:id/lines', authenticateUser, authorizeRoles(['admin', 'manager'])
 });
 
 //Update deal line
-router.patch('/:id/lines/:lineId', authenticateUser, authorizeRoles(['admin', 'manager']), async (req: Request, res: Response) => {
+router.patch('/:id/lines/:lineId', authenticateUser, authorizeRoles(['Administrator', 'Manager']), async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -570,7 +574,7 @@ router.patch('/:id/lines/:lineId', authenticateUser, authorizeRoles(['admin', 'm
 });
 
 //Delete deal line
-router.delete('/:id/lines/:lineId', authenticateUser, authorizeRoles(['admin', 'manager']), async (req: Request, res: Response) => {
+router.delete('/:id/lines/:lineId', authenticateUser, authorizeRoles(['Administrator', 'Manager']), async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;

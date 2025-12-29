@@ -23,6 +23,7 @@ import StockReportPage from './pages/reports/StockReportPage';
 import SalesReportPage from './pages/reports/SalesReportPage';
 import ContainerProfitReportPage from './pages/reports/ContainerProfitReportPage';
 import UsersPage from './pages/settings/UsersPage';
+import GlobalSettingsPage from './pages/settings/GlobalSettingsPage';
 import FXRatesPage from './pages/settings/FXRatesPage';
 import SystemSettingsPage from './pages/settings/SystemSettingsPage';
 import AccountSettingsPage from './pages/settings/AccountSettingsPage';
@@ -65,6 +66,7 @@ const App: React.FC = () => {
             <Route path="reports/sales" element={<SalesReportPage />} />
             <Route path="reports/container-profit/:containerId?" element={<ContainerProfitReportPage />} />
             <Route path="settings/users" element={<UsersPage />} />
+            <Route path="settings/global" element={<GlobalSettingsPage />} />
             <Route path="settings/fx-rates" element={<FXRatesPage />} />
             <Route path="settings/system" element={<SystemSettingsPage />} />
             <Route path="settings/account" element={<AccountSettingsPage />} />

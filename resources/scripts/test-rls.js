@@ -8,7 +8,7 @@
  *   1. Create test users in Supabase Dashboard
  *   2. Get JWT tokens for each test user
  *   3. Update the USER_TOKENS object below with actual tokens
- *   4. Run: node scripts/test-rls.js
+ *   4. Run: node resources/scripts/test-rls.js
  */
 
 const { createClient } = require('@supabase/supabase-js');

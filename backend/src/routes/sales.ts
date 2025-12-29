@@ -4,9 +4,10 @@ import { config } from 'dotenv';
 import path from 'path';
 import { authenticateUser } from '../middleware/auth';
 import { CreateSalesOrderRequest, AddBaleToOrderRequest, FinalizeOrderRequest } from '../types/sales';
-import { getFXRateForDate } from '../utils/fxRateHelper';
+import { getFXRateForDate, getFXRateIdForDate } from '../utils/fxRateHelper';
 import { convertCurrency, roundCurrency } from '../utils/currency';
 import { CurrencyCode } from '../types/fx';
+import { addOrganizationFilter, getUserOrganizationId } from '../utils/organizationFilter';
 
 // Load environment variables
 const envPath = path.resolve(__dirname, '../../.env');
@@ -37,12 +38,16 @@ router.get('/orders', authenticateUser, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
 
-    const { data, error } = await supabase
+    let query = supabase
       .from('sales_orders')
       .select('*, companies(*), warehouses(code, name)')
-      .eq('is_test', isTest)
-      .order('created_at', { ascending: false });
+      .eq('is_test', isTest);
+    
+    query = addOrganizationFilter(query, userRole, userOrgId);
+    const { data, error } = await query.order('created_at', { ascending: false });
 
     if (error) throw error;
 
@@ -262,7 +267,7 @@ router.post('/scan', authenticateUser, async (req: Request, res: Response) => {
     // Get FX rate for order date
     const orderDate = new Date(order.order_date).toISOString().split('T')[0];
     const fxRate = await getFXRateForDate(orderDate);
-    const fxRateId = fxRate?.id || null;
+    const fxRateId = await getFXRateIdForDate(orderDate);
 
     // Calculate reporting currency amount if FX rate is available
     let reportingCurrencyTotal: number | null = null;
@@ -501,7 +506,7 @@ router.post('/orders/:id/finalize', authenticateUser, async (req: Request, res: 
     // Get FX rate for order date (or today if order_date is today)
     const orderDate = new Date(order.order_date).toISOString().split('T')[0];
     const fxRate = await getFXRateForDate(orderDate);
-    const fxRateId = fxRate?.id || null;
+    const fxRateId = await getFXRateIdForDate(orderDate);
     const reportingCurrency = (req.user?.profile?.preferred_reporting_currency || 'KES') as CurrencyCode;
     const orderCurrency = (order.currency_code || 'KES') as CurrencyCode;
 

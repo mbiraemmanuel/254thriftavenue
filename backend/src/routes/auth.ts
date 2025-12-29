@@ -55,7 +55,10 @@ router.post('/bootstrap', authenticateToken, async (req: Request, res: Response)
       // Profile already exists, return it
       const { data: profile, error: fetchError } = await supabase
         .from('profiles')
-        .select('*')
+        .select(`
+          *,
+          organization:organizations(id, name, code)
+        `)
         .eq('id', userId)
         .single();
 
@@ -78,7 +81,7 @@ router.post('/bootstrap', authenticateToken, async (req: Request, res: Response)
         middle_initial: null,
         last_name: null,
         full_name: emailPrefix, // Deprecated, kept for backward compatibility
-        role: 'viewer', // Default role
+        role: 'Viewer', // Default role
         test_mode_enabled: false,
         preferred_supply_currency: 'USD',
         preferred_sales_currency: 'KES',
@@ -120,7 +123,10 @@ router.get('/profile', authenticateUser, async (req: Request, res: Response) => 
 
     const { data: profile, error } = await supabase
       .from('profiles')
-      .select('*')
+      .select(`
+        *,
+        organization:organizations(id, name, code)
+      `)
       .eq('id', userId)
       .single();
 

@@ -19,6 +19,7 @@ import {
   TextField,
   Alert,
   Chip,
+  Grid,
 } from '@mui/material';
 import {
   Add as AddIcon,
@@ -29,10 +30,12 @@ import {
 import apiClient from '../../services/apiClient';
 import { useAuth } from '../../contexts/AuthContext';
 import { DailyFXRate, CreateFXRateRequest } from '../../types/fx';
+import { useCurrencies } from '../../hooks/useCurrencies';
 import toast from 'react-hot-toast';
 
 const FXRatesPage: React.FC = () => {
   const { profile } = useAuth();
+  const { currencies, loading: currenciesLoading } = useCurrencies();
   const [rates, setRates] = useState<DailyFXRate[]>([]);
   const [loading, setLoading] = useState(true);
   const [fetching, setFetching] = useState(false);
@@ -40,13 +43,15 @@ const FXRatesPage: React.FC = () => {
   const [editingRate, setEditingRate] = useState<DailyFXRate | null>(null);
   const [formData, setFormData] = useState<CreateFXRateRequest>({
     rate_date: new Date().toISOString().split('T')[0],
-    usd_to_kes: null,
-    usd_to_cny: null,
-    kes_to_cny: null,
+    rates: {},
   });
 
+  // All currencies including USD (USD will show as 1.0)
+  const allCurrencies = currencies;
+  const nonUsdCurrencies = currencies.filter(c => c.code !== 'USD');
+
   useEffect(() => {
-    if (profile && ['admin', 'manager'].includes(profile.role)) {
+    if (profile && ['Administrator', 'Manager', 'Super Administrator'].includes(profile.role)) {
       loadRates();
     }
   }, [profile]);
@@ -67,19 +72,22 @@ const FXRatesPage: React.FC = () => {
   const handleOpenDialog = (rate?: DailyFXRate) => {
     if (rate) {
       setEditingRate(rate);
+      // Extract rates, excluding USD (USD is always 1.0 and not editable)
+      const editableRates: { [key: string]: number | null } = {};
+      Object.keys(rate.rates || {}).forEach(code => {
+        if (code !== 'USD') {
+          editableRates[code] = rate.rates[code];
+        }
+      });
       setFormData({
         rate_date: rate.rate_date,
-        usd_to_kes: rate.usd_to_kes,
-        usd_to_cny: rate.usd_to_cny,
-        kes_to_cny: rate.kes_to_cny,
+        rates: editableRates,
       });
     } else {
       setEditingRate(null);
       setFormData({
         rate_date: new Date().toISOString().split('T')[0],
-        usd_to_kes: null,
-        usd_to_cny: null,
-        kes_to_cny: null,
+        rates: {},
       });
     }
     setDialogOpen(true);
@@ -88,13 +96,33 @@ const FXRatesPage: React.FC = () => {
   const handleCloseDialog = () => {
     setDialogOpen(false);
     setEditingRate(null);
+    setFormData({
+      rate_date: new Date().toISOString().split('T')[0],
+      rates: {},
+    });
+  };
+
+  const handleRateChange = (currencyCode: string, value: string) => {
+    setFormData({
+      ...formData,
+      rates: {
+        ...formData.rates,
+        [currencyCode]: value ? parseFloat(value) : null,
+      },
+    });
   };
 
   const handleSubmit = async () => {
     try {
       // Validate at least one rate is provided
-      if (!formData.usd_to_kes && !formData.usd_to_cny && !formData.kes_to_cny) {
+      if (!formData.rates || Object.keys(formData.rates).length === 0) {
         toast.error('At least one exchange rate must be provided');
+        return;
+      }
+
+      // Validate that USD is not in rates (USD is the base currency)
+      if (formData.rates.USD !== undefined) {
+        toast.error('USD cannot be included in rates. USD is the base currency.');
         return;
       }
 
@@ -134,7 +162,7 @@ const FXRatesPage: React.FC = () => {
     }
   };
 
-  const formatNumber = (value: number | null) => {
+  const formatNumber = (value: number | null | undefined) => {
     if (value === null || value === undefined) return '—';
     return value.toLocaleString('en-US', {
       minimumFractionDigits: 2,
@@ -142,20 +170,42 @@ const FXRatesPage: React.FC = () => {
     });
   };
 
-  if (!profile || !['admin', 'manager'].includes(profile.role)) {
+  const getRateValue = (rate: DailyFXRate, currencyCode: string): number | null => {
+    // USD is always 1.0
+    if (currencyCode === 'USD') {
+      return 1.0;
+    }
+    // Get rate from rates object
+    if (rate.rates && rate.rates[currencyCode] !== undefined) {
+      return rate.rates[currencyCode];
+    }
+    return null;
+  };
+
+  if (!profile || !['Administrator', 'Manager', 'Super Administrator'].includes(profile.role)) {
     return (
       <Box>
         <Alert severity="error">
-          You do not have permission to access this page. Admin or Manager access required.
+          You do not have permission to access this page. Admin, Manager, or Super Administrator access required.
         </Alert>
       </Box>
     );
   }
 
-  if (loading) {
+  if (loading || currenciesLoading) {
     return (
       <Box display="flex" justifyContent="center" alignItems="center" minHeight="400px">
         <CircularProgress />
+      </Box>
+    );
+  }
+
+  if (nonUsdCurrencies.length === 0) {
+    return (
+      <Box>
+        <Alert severity="warning">
+          No currencies configured. Please add currencies in Global Settings first. USD is the base currency and will not appear in the list.
+        </Alert>
       </Box>
     );
   }
@@ -174,7 +224,7 @@ const FXRatesPage: React.FC = () => {
             variant="outlined"
             startIcon={fetching ? <CircularProgress size={16} /> : <CloudDownloadIcon />}
             onClick={handleFetchFromAPI}
-            disabled={fetching}
+            disabled={fetching || nonUsdCurrencies.length === 0}
           >
             {fetching ? 'Fetching...' : "Fetch Today's FX Rates"}
           </Button>
@@ -182,11 +232,19 @@ const FXRatesPage: React.FC = () => {
             variant="contained"
             startIcon={<AddIcon />}
             onClick={() => handleOpenDialog()}
+            disabled={nonUsdCurrencies.length === 0}
           >
             Add FX Rate
           </Button>
         </Box>
       </Box>
+
+      <Alert severity="info" sx={{ mb: 3 }}>
+        <Typography variant="body2">
+          <strong>USD is the base currency.</strong> All rates are stored as USD to X (where X is any other currency).
+          The system automatically calculates conversions between non-USD currencies through USD.
+        </Typography>
+      </Alert>
 
       <Paper>
         <TableContainer>
@@ -194,9 +252,12 @@ const FXRatesPage: React.FC = () => {
             <TableHead>
               <TableRow>
                 <TableCell><strong>Date</strong></TableCell>
-                <TableCell align="right"><strong>USD → KES</strong></TableCell>
-                <TableCell align="right"><strong>USD → CNY</strong></TableCell>
-                <TableCell align="right"><strong>KES → CNY</strong></TableCell>
+                <TableCell align="right"><strong>USD</strong></TableCell>
+                {nonUsdCurrencies.map((currency) => (
+                  <TableCell key={currency.code} align="right">
+                    <strong>USD → {currency.code}</strong>
+                  </TableCell>
+                ))}
                 <TableCell><strong>Created</strong></TableCell>
                 <TableCell><strong>Updated</strong></TableCell>
                 <TableCell align="center"><strong>Actions</strong></TableCell>
@@ -205,39 +266,51 @@ const FXRatesPage: React.FC = () => {
             <TableBody>
               {rates.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7} align="center">
+                  <TableCell colSpan={allCurrencies.length + 4} align="center">
                     <Typography variant="body2" color="text.secondary">
                       No FX rates found. Add your first rate to get started.
                     </Typography>
                   </TableCell>
                 </TableRow>
               ) : (
-                rates.map((rate) => {
-                  const isToday = rate.rate_date === new Date().toISOString().split('T')[0];
+                rates.map((rate, index) => {
+                  // Get today's date in both UTC and local timezone
+                  const now = new Date();
+                  const todayUTC = now.toISOString().split('T')[0]; // YYYY-MM-DD in UTC
+                  const todayLocal = now.toLocaleDateString('en-CA'); // YYYY-MM-DD in local timezone
+                  
+                  // Check if it's today - check both UTC (backend logic) and local (user expectation)
+                  const isToday = rate.rate_date === todayUTC || rate.rate_date === todayLocal;
+                  
+                  // Format date for display - parse as local date to show user's local date
+                  // Append T00:00:00 to avoid timezone conversion when displaying
+                  const displayDate = new Date(rate.rate_date + 'T00:00:00').toLocaleDateString();
+                  
                   return (
-                    <TableRow key={rate.id} sx={isToday ? { bgcolor: 'action.selected' } : {}}>
+                    <TableRow key={`${rate.rate_date}-${index}`} sx={isToday ? { bgcolor: 'action.selected' } : {}}>
                       <TableCell>
                         <Box display="flex" alignItems="center" gap={1}>
-                          {new Date(rate.rate_date).toLocaleDateString()}
+                          {displayDate}
                           {isToday && (
                             <Chip label="Today" size="small" color="primary" />
                           )}
                         </Box>
                       </TableCell>
+                      {/* USD column - always 1.0 */}
                       <TableCell align="right">
-                        {formatNumber(rate.usd_to_kes)}
+                        {formatNumber(1.0)}
                       </TableCell>
-                      <TableCell align="right">
-                        {formatNumber(rate.usd_to_cny)}
-                      </TableCell>
-                      <TableCell align="right">
-                        {formatNumber(rate.kes_to_cny)}
+                      {/* Other currencies */}
+                      {nonUsdCurrencies.map((currency) => (
+                        <TableCell key={currency.code} align="right">
+                          {formatNumber(getRateValue(rate, currency.code))}
+                        </TableCell>
+                      ))}
+                      <TableCell>
+                        {rate.created_at ? new Date(rate.created_at).toLocaleDateString() : '—'}
                       </TableCell>
                       <TableCell>
-                        {new Date(rate.created_at).toLocaleDateString()}
-                      </TableCell>
-                      <TableCell>
-                        {new Date(rate.updated_at).toLocaleDateString()}
+                        {rate.updated_at ? new Date(rate.updated_at).toLocaleDateString() : '—'}
                       </TableCell>
                       <TableCell align="center">
                         <IconButton
@@ -274,59 +347,33 @@ const FXRatesPage: React.FC = () => {
               required
               disabled={!!editingRate} // Can't change date when editing
             />
-            <TextField
-              label="USD to KES"
-              type="number"
-              value={formData.usd_to_kes || ''}
-              onChange={(e) =>
-                setFormData({
-                  ...formData,
-                  usd_to_kes: e.target.value ? parseFloat(e.target.value) : null,
-                })
-              }
-              InputLabelProps={{ shrink: true }}
-              inputProps={{ step: '0.01', min: '0' }}
-              fullWidth
-              helperText="Exchange rate from USD to Kenyan Shilling"
-            />
-            <TextField
-              label="USD to CNY"
-              type="number"
-              value={formData.usd_to_cny || ''}
-              onChange={(e) =>
-                setFormData({
-                  ...formData,
-                  usd_to_cny: e.target.value ? parseFloat(e.target.value) : null,
-                })
-              }
-              InputLabelProps={{ shrink: true }}
-              inputProps={{ step: '0.01', min: '0' }}
-              fullWidth
-              helperText="Exchange rate from USD to Chinese Yuan"
-            />
-            <TextField
-              label="KES to CNY"
-              type="number"
-              value={formData.kes_to_cny || ''}
-              onChange={(e) =>
-                setFormData({
-                  ...formData,
-                  kes_to_cny: e.target.value ? parseFloat(e.target.value) : null,
-                })
-              }
-              InputLabelProps={{ shrink: true }}
-              inputProps={{ step: '0.01', min: '0' }}
-              fullWidth
-              helperText="Exchange rate from Kenyan Shilling to Chinese Yuan"
-            />
+            {nonUsdCurrencies.map((currency) => (
+              <TextField
+                key={currency.code}
+                label={`USD → ${currency.code} (${currency.name})`}
+                type="number"
+                value={formData.rates?.[currency.code] || ''}
+                onChange={(e) => handleRateChange(currency.code, e.target.value)}
+                InputLabelProps={{ shrink: true }}
+                inputProps={{ step: '0.000001', min: '0' }}
+                fullWidth
+                helperText={`Exchange rate from USD to ${currency.name}`}
+              />
+            ))}
             <Alert severity="info" sx={{ mt: 1 }}>
-              At least one exchange rate must be provided. The system can calculate cross-rates automatically.
+              Enter USD to X rates for each currency. At least one rate must be provided.
+              USD is the base currency and cannot be included in the rates.
             </Alert>
           </Box>
         </DialogContent>
         <DialogActions>
           <Button onClick={handleCloseDialog}>Cancel</Button>
-          <Button onClick={handleSubmit} variant="contained" color="primary">
+          <Button 
+            onClick={handleSubmit} 
+            variant="contained" 
+            color="primary"
+            disabled={!formData.rates || Object.keys(formData.rates).length === 0}
+          >
             {editingRate ? 'Update' : 'Create'}
           </Button>
         </DialogActions>
@@ -336,4 +383,3 @@ const FXRatesPage: React.FC = () => {
 };
 
 export default FXRatesPage;
-

@@ -1,15 +1,5 @@
 -- WARNING: This schema is for context only and is not meant to be run.
 -- Table order and constraints may not be valid for execution.
---
---⚠️ ADDITIONAL WARNING: This file is OUTDATED and kept for reference only.
---The actual schema has been updated with the following changes:
---1. Customers consolidated into companies table (no separate customers table)
---2. Profiles table uses first_name, middle_initial, last_name (full_name is deprecated)
---3. User role is an enum type (not text)
---4. Additional tables: deals, deal_lines, shipments, shipment_lines, bills, contacts
---5. Companies table has both company_type enum AND boolean flags (is_supplier, is_buyer, etc.)
---
---For the current schema, see: database/schema.sql
 
 CREATE TABLE public.activity_logs (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -21,8 +11,10 @@ CREATE TABLE public.activity_logs (
   new_values jsonb,
   is_test boolean NOT NULL DEFAULT false,
   created_at timestamp with time zone NOT NULL DEFAULT now(),
+  organization_id uuid NOT NULL,
   CONSTRAINT activity_logs_pkey PRIMARY KEY (id),
-  CONSTRAINT activity_logs_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id)
+  CONSTRAINT activity_logs_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id),
+  CONSTRAINT activity_logs_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
 );
 CREATE TABLE public.app_settings (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -38,9 +30,11 @@ CREATE TABLE public.app_settings (
   created_at timestamp with time zone NOT NULL DEFAULT now(),
   updated_by uuid,
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  organization_id uuid,
   CONSTRAINT app_settings_pkey PRIMARY KEY (id),
   CONSTRAINT app_settings_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
-  CONSTRAINT app_settings_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id)
+  CONSTRAINT app_settings_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT app_settings_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
 );
 CREATE TABLE public.bales (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -61,14 +55,16 @@ CREATE TABLE public.bales (
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
   container_id uuid,
   lot_id uuid,
+  organization_id uuid NOT NULL,
   CONSTRAINT bales_pkey PRIMARY KEY (id),
-  CONSTRAINT bales_fx_rate_id_fkey FOREIGN KEY (fx_rate_id) REFERENCES public.daily_fx_rates(id),
+  CONSTRAINT bales_fx_rate_id_fkey FOREIGN KEY (fx_rate_id) REFERENCES public.daily_fx_rates_DELETEME(id),
   CONSTRAINT bales_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
   CONSTRAINT bales_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
   CONSTRAINT bales_sku_id_fkey FOREIGN KEY (sku_id) REFERENCES public.skus(id),
   CONSTRAINT bales_warehouse_id_fkey FOREIGN KEY (warehouse_id) REFERENCES public.warehouses(id),
   CONSTRAINT bales_container_id_fkey FOREIGN KEY (container_id) REFERENCES public.containers(id),
-  CONSTRAINT bales_lot_id_fkey FOREIGN KEY (lot_id) REFERENCES public.container_sku_lots(id)
+  CONSTRAINT bales_lot_id_fkey FOREIGN KEY (lot_id) REFERENCES public.container_sku_lots(id),
+  CONSTRAINT bales_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
 );
 CREATE TABLE public.bills (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -88,17 +84,18 @@ CREATE TABLE public.bills (
   created_at timestamp with time zone NOT NULL DEFAULT now(),
   updated_by uuid,
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  organization_id uuid NOT NULL,
   CONSTRAINT bills_pkey PRIMARY KEY (id),
   CONSTRAINT bills_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id),
   CONSTRAINT bills_shipment_id_fkey FOREIGN KEY (shipment_id) REFERENCES public.shipments(id),
-  CONSTRAINT bills_fx_rate_id_fkey FOREIGN KEY (fx_rate_id) REFERENCES public.daily_fx_rates(id),
+  CONSTRAINT bills_fx_rate_id_fkey FOREIGN KEY (fx_rate_id) REFERENCES public.daily_fx_rates_DELETEME(id),
   CONSTRAINT bills_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
-  CONSTRAINT bills_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id)
+  CONSTRAINT bills_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT bills_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
 );
 CREATE TABLE public.companies (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
   name text NOT NULL,
-  company_type text NOT NULL CHECK (company_type = ANY (ARRAY['supplier'::text, 'buyer'::text, 'both'::text, 'logistics'::text, 'internal'::text, 'other'::text])),
   phone text,
   email text,
   whatsapp text,
@@ -118,9 +115,11 @@ CREATE TABLE public.companies (
   is_vendor boolean NOT NULL DEFAULT false,
   is_logistics boolean NOT NULL DEFAULT false,
   is_internal boolean NOT NULL DEFAULT false,
+  organization_id uuid NOT NULL,
   CONSTRAINT companies_pkey PRIMARY KEY (id),
   CONSTRAINT companies_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
-  CONSTRAINT companies_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id)
+  CONSTRAINT companies_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT companies_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
 );
 CREATE TABLE public.contacts (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -137,10 +136,12 @@ CREATE TABLE public.contacts (
   created_at timestamp with time zone NOT NULL DEFAULT now(),
   updated_by uuid,
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  organization_id uuid NOT NULL,
   CONSTRAINT contacts_pkey PRIMARY KEY (id),
   CONSTRAINT contacts_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id),
   CONSTRAINT contacts_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
-  CONSTRAINT contacts_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id)
+  CONSTRAINT contacts_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT contacts_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
 );
 CREATE TABLE public.container_sku_lots (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -157,11 +158,13 @@ CREATE TABLE public.container_sku_lots (
   created_at timestamp with time zone NOT NULL DEFAULT now(),
   updated_by uuid,
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  organization_id uuid NOT NULL,
   CONSTRAINT container_sku_lots_pkey PRIMARY KEY (id),
   CONSTRAINT container_sku_lots_container_id_fkey FOREIGN KEY (container_id) REFERENCES public.containers(id),
   CONSTRAINT container_sku_lots_sku_id_fkey FOREIGN KEY (sku_id) REFERENCES public.skus(id),
   CONSTRAINT container_sku_lots_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
-  CONSTRAINT container_sku_lots_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id)
+  CONSTRAINT container_sku_lots_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT container_sku_lots_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
 );
 CREATE TABLE public.containers (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -186,12 +189,14 @@ CREATE TABLE public.containers (
   created_at timestamp with time zone NOT NULL DEFAULT now(),
   updated_by uuid,
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  organization_id uuid NOT NULL,
   CONSTRAINT containers_pkey PRIMARY KEY (id),
   CONSTRAINT containers_supplier_id_fkey FOREIGN KEY (supplier_id) REFERENCES public.companies(id),
   CONSTRAINT containers_warehouse_id_fkey FOREIGN KEY (warehouse_id) REFERENCES public.warehouses(id),
-  CONSTRAINT containers_fx_rate_id_fkey FOREIGN KEY (fx_rate_id) REFERENCES public.daily_fx_rates(id),
+  CONSTRAINT containers_fx_rate_id_fkey FOREIGN KEY (fx_rate_id) REFERENCES public.daily_fx_rates_DELETEME(id),
   CONSTRAINT containers_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
-  CONSTRAINT containers_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id)
+  CONSTRAINT containers_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT containers_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
 );
 CREATE TABLE public.currencies (
   code text NOT NULL,
@@ -204,7 +209,7 @@ CREATE TABLE public.currencies (
   CONSTRAINT currencies_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
   CONSTRAINT currencies_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id)
 );
-CREATE TABLE public.daily_fx_rates (
+CREATE TABLE public.daily_fx_rates_DELETEME (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
   rate_date date NOT NULL UNIQUE,
   usd_to_kes numeric,
@@ -214,7 +219,7 @@ CREATE TABLE public.daily_fx_rates (
   created_at timestamp with time zone NOT NULL DEFAULT now(),
   updated_by uuid,
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
-  CONSTRAINT daily_fx_rates_pkey PRIMARY KEY (id),
+  CONSTRAINT daily_fx_rates_DELETEME_pkey PRIMARY KEY (id),
   CONSTRAINT daily_fx_rates_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
   CONSTRAINT daily_fx_rates_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id)
 );
@@ -235,13 +240,15 @@ CREATE TABLE public.deal_lines (
   created_at timestamp with time zone NOT NULL DEFAULT now(),
   updated_by uuid,
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  organization_id uuid NOT NULL,
   CONSTRAINT deal_lines_pkey PRIMARY KEY (id),
   CONSTRAINT deal_lines_deal_id_fkey FOREIGN KEY (deal_id) REFERENCES public.deals(id),
   CONSTRAINT deal_lines_sku_id_fkey FOREIGN KEY (sku_id) REFERENCES public.skus(id),
   CONSTRAINT deal_lines_warehouse_id_fkey FOREIGN KEY (warehouse_id) REFERENCES public.warehouses(id),
-  CONSTRAINT deal_lines_fx_rate_id_fkey FOREIGN KEY (fx_rate_id) REFERENCES public.daily_fx_rates(id),
+  CONSTRAINT deal_lines_fx_rate_id_fkey FOREIGN KEY (fx_rate_id) REFERENCES public.daily_fx_rates_DELETEME(id),
   CONSTRAINT deal_lines_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
-  CONSTRAINT deal_lines_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id)
+  CONSTRAINT deal_lines_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT deal_lines_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
 );
 CREATE TABLE public.deals (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -264,12 +271,14 @@ CREATE TABLE public.deals (
   created_at timestamp with time zone NOT NULL DEFAULT now(),
   updated_by uuid,
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  organization_id uuid NOT NULL,
   CONSTRAINT deals_pkey PRIMARY KEY (id),
   CONSTRAINT deals_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id),
   CONSTRAINT deals_owner_user_id_fkey FOREIGN KEY (owner_user_id) REFERENCES auth.users(id),
-  CONSTRAINT deals_fx_rate_id_fkey FOREIGN KEY (fx_rate_id) REFERENCES public.daily_fx_rates(id),
+  CONSTRAINT deals_fx_rate_id_fkey FOREIGN KEY (fx_rate_id) REFERENCES public.daily_fx_rates_DELETEME(id),
   CONSTRAINT deals_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
-  CONSTRAINT deals_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id)
+  CONSTRAINT deals_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT deals_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
 );
 CREATE TABLE public.inventory_movements (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -286,13 +295,28 @@ CREATE TABLE public.inventory_movements (
   created_at timestamp with time zone NOT NULL DEFAULT now(),
   updated_by uuid,
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  organization_id uuid NOT NULL,
   CONSTRAINT inventory_movements_pkey PRIMARY KEY (id),
   CONSTRAINT inventory_movements_related_deal_id_fkey FOREIGN KEY (related_deal_id) REFERENCES public.deals(id),
   CONSTRAINT inventory_movements_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
   CONSTRAINT inventory_movements_bale_id_fkey FOREIGN KEY (bale_id) REFERENCES public.bales(id),
   CONSTRAINT inventory_movements_warehouse_id_fkey FOREIGN KEY (warehouse_id) REFERENCES public.warehouses(id),
   CONSTRAINT inventory_movements_related_shipment_id_fkey FOREIGN KEY (related_shipment_id) REFERENCES public.shipments(id),
-  CONSTRAINT inventory_movements_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id)
+  CONSTRAINT inventory_movements_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT inventory_movements_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
+);
+CREATE TABLE public.organizations (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  name text NOT NULL,
+  code text NOT NULL UNIQUE,
+  is_active boolean NOT NULL DEFAULT true,
+  created_by uuid,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_by uuid,
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT organizations_pkey PRIMARY KEY (id),
+  CONSTRAINT organizations_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
+  CONSTRAINT organizations_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id)
 );
 CREATE TABLE public.profiles (
   id uuid NOT NULL,
@@ -309,11 +333,13 @@ CREATE TABLE public.profiles (
   first_name text,
   middle_initial text,
   last_name text,
+  organization_id uuid NOT NULL,
   CONSTRAINT profiles_pkey PRIMARY KEY (id),
   CONSTRAINT profiles_id_fkey FOREIGN KEY (id) REFERENCES auth.users(id),
   CONSTRAINT profiles_default_warehouse_id_fkey FOREIGN KEY (default_warehouse_id) REFERENCES public.warehouses(id),
   CONSTRAINT profiles_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
-  CONSTRAINT profiles_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id)
+  CONSTRAINT profiles_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT profiles_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
 );
 CREATE TABLE public.sales_order_lines (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -331,13 +357,15 @@ CREATE TABLE public.sales_order_lines (
   created_at timestamp with time zone NOT NULL DEFAULT now(),
   updated_by uuid,
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  organization_id uuid NOT NULL,
   CONSTRAINT sales_order_lines_pkey PRIMARY KEY (id),
   CONSTRAINT sales_order_lines_sales_order_id_fkey FOREIGN KEY (sales_order_id) REFERENCES public.sales_orders(id),
   CONSTRAINT sales_order_lines_bale_id_fkey FOREIGN KEY (bale_id) REFERENCES public.bales(id),
   CONSTRAINT sales_order_lines_sku_id_fkey FOREIGN KEY (sku_id) REFERENCES public.skus(id),
-  CONSTRAINT sales_order_lines_fx_rate_id_fkey FOREIGN KEY (fx_rate_id) REFERENCES public.daily_fx_rates(id),
+  CONSTRAINT sales_order_lines_fx_rate_id_fkey FOREIGN KEY (fx_rate_id) REFERENCES public.daily_fx_rates_DELETEME(id),
   CONSTRAINT sales_order_lines_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
-  CONSTRAINT sales_order_lines_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id)
+  CONSTRAINT sales_order_lines_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT sales_order_lines_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
 );
 CREATE TABLE public.sales_orders (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -362,12 +390,14 @@ CREATE TABLE public.sales_orders (
   updated_by uuid,
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
   company_id uuid,
+  organization_id uuid NOT NULL,
   CONSTRAINT sales_orders_pkey PRIMARY KEY (id),
   CONSTRAINT sales_orders_warehouse_id_fkey FOREIGN KEY (warehouse_id) REFERENCES public.warehouses(id),
-  CONSTRAINT sales_orders_fx_rate_id_fkey FOREIGN KEY (fx_rate_id) REFERENCES public.daily_fx_rates(id),
+  CONSTRAINT sales_orders_fx_rate_id_fkey FOREIGN KEY (fx_rate_id) REFERENCES public.daily_fx_rates_DELETEME(id),
   CONSTRAINT sales_orders_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
   CONSTRAINT sales_orders_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
-  CONSTRAINT sales_orders_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id)
+  CONSTRAINT sales_orders_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id),
+  CONSTRAINT sales_orders_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
 );
 CREATE TABLE public.shipment_lines (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -381,13 +411,15 @@ CREATE TABLE public.shipment_lines (
   created_at timestamp with time zone NOT NULL DEFAULT now(),
   updated_by uuid,
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  organization_id uuid NOT NULL,
   CONSTRAINT shipment_lines_pkey PRIMARY KEY (id),
   CONSTRAINT shipment_lines_shipment_id_fkey FOREIGN KEY (shipment_id) REFERENCES public.shipments(id),
   CONSTRAINT shipment_lines_deal_line_id_fkey FOREIGN KEY (deal_line_id) REFERENCES public.deal_lines(id),
   CONSTRAINT shipment_lines_sku_id_fkey FOREIGN KEY (sku_id) REFERENCES public.skus(id),
   CONSTRAINT shipment_lines_bale_id_fkey FOREIGN KEY (bale_id) REFERENCES public.bales(id),
   CONSTRAINT shipment_lines_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
-  CONSTRAINT shipment_lines_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id)
+  CONSTRAINT shipment_lines_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT shipment_lines_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
 );
 CREATE TABLE public.shipments (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -407,12 +439,14 @@ CREATE TABLE public.shipments (
   created_at timestamp with time zone NOT NULL DEFAULT now(),
   updated_by uuid,
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  organization_id uuid NOT NULL,
   CONSTRAINT shipments_pkey PRIMARY KEY (id),
   CONSTRAINT shipments_deal_id_fkey FOREIGN KEY (deal_id) REFERENCES public.deals(id),
   CONSTRAINT shipments_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id),
   CONSTRAINT shipments_warehouse_id_fkey FOREIGN KEY (warehouse_id) REFERENCES public.warehouses(id),
   CONSTRAINT shipments_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
-  CONSTRAINT shipments_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id)
+  CONSTRAINT shipments_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT shipments_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
 );
 CREATE TABLE public.sku_price_reference (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -426,10 +460,12 @@ CREATE TABLE public.sku_price_reference (
   created_at timestamp with time zone NOT NULL DEFAULT now(),
   updated_by uuid,
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  organization_id uuid NOT NULL,
   CONSTRAINT sku_price_reference_pkey PRIMARY KEY (id),
   CONSTRAINT sku_price_reference_sku_id_fkey FOREIGN KEY (sku_id) REFERENCES public.skus(id),
   CONSTRAINT sku_price_reference_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
-  CONSTRAINT sku_price_reference_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id)
+  CONSTRAINT sku_price_reference_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT sku_price_reference_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
 );
 CREATE TABLE public.skus (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -445,9 +481,11 @@ CREATE TABLE public.skus (
   created_at timestamp with time zone NOT NULL DEFAULT now(),
   updated_by uuid,
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  organization_id uuid NOT NULL,
   CONSTRAINT skus_pkey PRIMARY KEY (id),
   CONSTRAINT skus_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
-  CONSTRAINT skus_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id)
+  CONSTRAINT skus_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT skus_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
 );
 CREATE TABLE public.warehouses (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -459,7 +497,9 @@ CREATE TABLE public.warehouses (
   created_at timestamp with time zone NOT NULL DEFAULT now(),
   updated_by uuid,
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  organization_id uuid NOT NULL,
   CONSTRAINT warehouses_pkey PRIMARY KEY (id),
   CONSTRAINT warehouses_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id),
-  CONSTRAINT warehouses_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id)
+  CONSTRAINT warehouses_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id),
+  CONSTRAINT warehouses_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id)
 );

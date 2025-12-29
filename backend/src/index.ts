@@ -62,6 +62,8 @@ import companyRoutes from './routes/companies';
 import dealRoutes from './routes/deals';
 import shipmentRoutes from './routes/shipments';
 import billRoutes from './routes/bills';
+import organizationRoutes from './routes/organizations';
+import currencyRoutes from './routes/currencies';
 import { startFXRateJob } from './jobs/fxRateJob';
 
 const app = express();
@@ -74,17 +76,19 @@ app.use(cors({
   credentials: true,
 }));
 
-// Rate limiting
+// Rate limiting - more lenient for development
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100, // limit each IP to 100 requests per windowMs
+  max: 500, // limit each IP to 500 requests per windowMs (increased from 100)
   message: 'Too many requests from this IP, please try again later.',
+  standardHeaders: true, // Return rate limit info in the `RateLimit-*` headers
+  legacyHeaders: false, // Disable the `X-RateLimit-*` headers
 });
 
 const speedLimiter = slowDown({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  delayAfter: 50, // allow 50 requests per 15 minutes, then...
-  delayMs: () => 500, // begin adding 500ms of delay per request above 50
+  delayAfter: 200, // allow 200 requests per 15 minutes, then... (increased from 50)
+  delayMs: () => 200, // begin adding 200ms of delay per request above threshold (reduced from 500ms)
 });
 
 app.use(limiter);
@@ -204,6 +208,13 @@ app.use('/api/companies', companyRoutes);
 app.use('/api/deals', dealRoutes);
 app.use('/api/shipments', shipmentRoutes);
 app.use('/api/bills', billRoutes);
+app.use('/api/organizations', organizationRoutes);
+app.use('/api/currencies', currencyRoutes);
+
+// Log registered routes in development
+if (process.env.NODE_ENV === 'development') {
+  console.log('✅ Organizations route registered at /api/organizations');
+}
 
 // Friendly root route
 app.get('/', (req, res) => {
@@ -243,12 +254,20 @@ if (process.env.NODE_ENV !== 'production') {
       // Connect to database
       await connectDatabase();
       
+      // Verify organizations route is loaded
+      if (organizationRoutes) {
+        console.log('✅ Organizations route module loaded successfully');
+      } else {
+        console.error('❌ Organizations route module failed to load');
+      }
+      
       // Start FX rate scheduled job
       startFXRateJob();
       
       detect(BASE_PORT).then((port: number) => {
         app.listen(port, () => {
           console.log(`🚀 254 Thrift Avenue Backend running on port ${port}`);
+          console.log(`📋 Registered routes include: /api/organizations, /api/users, /api/dashboard`);
         });
       });
     } catch (error) {

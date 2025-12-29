@@ -4,9 +4,10 @@ import { config } from 'dotenv';
 import path from 'path';
 import { authenticateUser } from '../middleware/auth';
 import { CreateContainerRequest, UpdateContainerRequest, CreateContainerSKULotRequest } from '../types/container';
-import { getFXRateForDate } from '../utils/fxRateHelper';
+import { getFXRateForDate, getFXRateIdForDate } from '../utils/fxRateHelper';
 import { convertCurrency, roundCurrency } from '../utils/currency';
 import { CurrencyCode } from '../types/fx';
+import { addOrganizationFilter, getUserOrganizationId } from '../utils/organizationFilter';
 
 // Load environment variables
 const envPath = path.resolve(__dirname, '../../.env');
@@ -32,17 +33,23 @@ const getSupabaseClient = () => {
 
 const router = Router();
 
-// Get all containers (filtered by test mode)
+// Get all containers (filtered by test mode and organization)
 router.get('/', authenticateUser, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
 
-    const { data, error } = await supabase
+    let query = supabase
       .from('containers')
       .select('*, warehouses(code, name)')
-      .eq('is_test', isTest)
-      .order('created_at', { ascending: false });
+      .eq('is_test', isTest);
+    
+    query = addOrganizationFilter(query, userRole, userOrgId);
+    query = query.order('created_at', { ascending: false });
+
+    const { data, error } = await query;
 
     if (error) throw error;
 
@@ -109,6 +116,9 @@ router.post('/', authenticateUser, async (req: Request, res: Response) => {
     const supabase = getSupabaseClient();
     const userId = req.user!.id;
     const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
+    const organizationId = getUserOrganizationId(userRole, userOrgId);
 
     const containerData: CreateContainerRequest = req.body;
     const lots = containerData.lots || [];
@@ -128,7 +138,7 @@ router.post('/', authenticateUser, async (req: Request, res: Response) => {
       ? new Date(containerData.arrival_date).toISOString().split('T')[0]
       : new Date().toISOString().split('T')[0];
     const fxRate = await getFXRateForDate(containerDate);
-    const fxRateId = fxRate?.id || containerData.fx_rate_id || null;
+    const fxRateId = await getFXRateIdForDate(containerDate) || containerData.fx_rate_id || null;
     const reportingCurrency = (req.user?.profile?.preferred_reporting_currency || 'KES') as CurrencyCode;
 
     // Calculate total landed cost in reporting currency if costs are provided
@@ -201,6 +211,7 @@ router.post('/', authenticateUser, async (req: Request, res: Response) => {
         local_transport_cost_currency: containerData.local_transport_cost_currency || null,
         fx_rate_id: fxRateId,
         total_landed_cost_reporting: totalLandedCostReporting || containerData.total_landed_cost_reporting || null,
+        organization_id: organizationId,
         is_test: isTest,
         created_by: userId,
         updated_by: userId,
@@ -222,6 +233,7 @@ router.post('/', authenticateUser, async (req: Request, res: Response) => {
         planned_unit_price_currency: lot.planned_unit_price_currency || null,
         actual_bale_count: 0,
         notes: lot.notes || null,
+        organization_id: organizationId,
         is_test: isTest,
         created_by: userId,
         updated_by: userId,
@@ -271,18 +283,21 @@ router.patch('/:id', authenticateUser, async (req: Request, res: Response) => {
     const supabase = getSupabaseClient();
     const userId = req.user!.id;
     const { id } = req.params;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
     const updateData: UpdateContainerRequest = req.body;
 
-    const { data, error } = await supabase
+    let updateQuery = supabase
       .from('containers')
       .update({
         ...updateData,
         updated_by: userId,
         updated_at: new Date().toISOString(),
       })
-      .eq('id', id)
-      .select()
-      .single();
+      .eq('id', id);
+    
+    updateQuery = addOrganizationFilter(updateQuery, userRole, userOrgId);
+    const { data, error } = await updateQuery.select().single();
 
     if (error) throw error;
 
@@ -308,6 +323,9 @@ router.post('/:id/lots', authenticateUser, async (req: Request, res: Response) =
     const userId = req.user!.id;
     const { id: containerId } = req.params;
     const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
+    const organizationId = getUserOrganizationId(userRole, userOrgId);
     const lotData: CreateContainerSKULotRequest = req.body;
 
     // Validate required fields
@@ -331,6 +349,7 @@ router.post('/:id/lots', authenticateUser, async (req: Request, res: Response) =
         planned_unit_price_currency: lotData.planned_unit_price_currency || null,
         actual_bale_count: 0,
         notes: lotData.notes || null,
+        organization_id: organizationId,
         is_test: isTest,
         created_by: userId,
         updated_by: userId,
@@ -362,14 +381,19 @@ router.post('/:id/generate-bales', authenticateUser, async (req: Request, res: R
     const userId = req.user!.id;
     const { id: containerId } = req.params;
     const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
+    const organizationId = getUserOrganizationId(userRole, userOrgId);
 
     // Get container
-    const { data: container, error: containerError } = await supabase
+    let containerQuery = supabase
       .from('containers')
       .select('*')
       .eq('id', containerId)
-      .eq('is_test', isTest)
-      .single();
+      .eq('is_test', isTest);
+    
+    containerQuery = addOrganizationFilter(containerQuery, userRole, userOrgId);
+    const { data: container, error: containerError } = await containerQuery.single();
 
     if (containerError) throw containerError;
     if (!container) {
@@ -409,7 +433,7 @@ router.post('/:id/generate-bales', authenticateUser, async (req: Request, res: R
     }
 
     // Get all lots for this container with SKU info
-    const { data: lots, error: lotsError } = await supabase
+    let lotsQuery = supabase
       .from('container_sku_lots')
       .select(`
         *,
@@ -420,6 +444,9 @@ router.post('/:id/generate-bales', authenticateUser, async (req: Request, res: R
       `)
       .eq('container_id', containerId)
       .eq('is_test', isTest);
+    
+    lotsQuery = addOrganizationFilter(lotsQuery, userRole, userOrgId);
+    const { data: lots, error: lotsError } = await lotsQuery;
 
     if (lotsError) throw lotsError;
     if (!lots || lots.length === 0) {
@@ -430,12 +457,14 @@ router.post('/:id/generate-bales', authenticateUser, async (req: Request, res: R
     }
 
     // Check if bales already exist for this container
-    const { data: existingBales, error: existingError } = await supabase
+    let existingBalesQuery = supabase
       .from('bales')
       .select('id')
       .eq('container_id', containerId)
-      .eq('is_test', isTest)
-      .limit(1);
+      .eq('is_test', isTest);
+    
+    existingBalesQuery = addOrganizationFilter(existingBalesQuery, userRole, userOrgId);
+    const { data: existingBales, error: existingError } = await existingBalesQuery.limit(1);
 
     if (existingError) throw existingError;
     if (existingBales && existingBales.length > 0) {
@@ -487,6 +516,7 @@ router.post('/:id/generate-bales', authenticateUser, async (req: Request, res: R
           purchase_price_amount: purchasePriceAmount,
           purchase_price_currency: purchasePriceCurrency,
           fx_rate_id: fxRateId,
+          organization_id: organizationId,
           is_test: isTest,
           created_by: userId,
           updated_by: userId,

@@ -73,7 +73,7 @@ const BillsPage: React.FC = () => {
     notes: '',
   });
 
-  const canEdit = profile?.role === 'admin' || profile?.role === 'manager' || profile?.role === 'accountant';
+  const canEdit = profile?.role === 'Administrator' || profile?.role === 'Manager' || profile?.role === 'Accountant';
 
   useEffect(() => {
     loadCompanies();

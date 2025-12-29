@@ -69,34 +69,40 @@ const Layout: React.FC = () => {
   const getNavItems = () => {
     const baseItems = [
       // Operations
-      { text: 'Containers', path: '/containers', icon: <ContainersIcon />, roles: ['admin', 'manager', 'warehouse_staff', 'viewer'], isPlaceholder: false, section: 'operations' },
-      { text: 'Receiving', path: '/receiving', icon: <ReceivingIcon />, roles: ['admin', 'manager', 'warehouse_staff'], isPlaceholder: false, section: 'operations' },
-      { text: 'Bale Labels', path: '/bales/labels', icon: <BarcodeIcon />, roles: ['admin', 'manager', 'warehouse_staff'], isPlaceholder: false, section: 'operations' },
-      { text: 'Sales', path: '/sales', icon: <SalesIcon />, roles: ['admin', 'manager', 'warehouse_staff', 'accountant'], isPlaceholder: false, section: 'operations' },
-      { text: 'Deals', path: '/deals', icon: <DealsIcon />, roles: ['admin', 'manager', 'accountant', 'viewer'], isPlaceholder: false, section: 'operations' },
-      { text: 'Shipments', path: '/shipments', icon: <ShipmentsIcon />, roles: ['admin', 'manager', 'warehouse_staff', 'viewer'], isPlaceholder: false, section: 'operations' },
-      { text: 'Bills', path: '/bills', icon: <BillsIcon />, roles: ['admin', 'manager', 'accountant', 'viewer'], isPlaceholder: false, section: 'operations' },
+      { text: 'Containers', path: '/containers', icon: <ContainersIcon />, roles: ['Administrator', 'Manager', 'Warehouse Staff', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'operations' },
+      { text: 'Receiving', path: '/receiving', icon: <ReceivingIcon />, roles: ['Administrator', 'Manager', 'Warehouse Staff', 'Super Administrator'], isPlaceholder: false, section: 'operations' },
+      { text: 'Bale Labels', path: '/bales/labels', icon: <BarcodeIcon />, roles: ['Administrator', 'Manager', 'Warehouse Staff', 'Super Administrator'], isPlaceholder: false, section: 'operations' },
+      { text: 'Sales', path: '/sales', icon: <SalesIcon />, roles: ['Administrator', 'Manager', 'Warehouse Staff', 'Accountant', 'Super Administrator'], isPlaceholder: false, section: 'operations' },
+      { text: 'Deals', path: '/deals', icon: <DealsIcon />, roles: ['Administrator', 'Manager', 'Accountant', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'operations' },
+      { text: 'Shipments', path: '/shipments', icon: <ShipmentsIcon />, roles: ['Administrator', 'Manager', 'Warehouse Staff', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'operations' },
+      { text: 'Bills', path: '/bills', icon: <BillsIcon />, roles: ['Administrator', 'Manager', 'Accountant', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'operations' },
       
       // Views
-      { text: 'Dashboard', path: '/dashboard', icon: <DashboardIcon />, roles: ['admin', 'manager', 'warehouse_staff', 'accountant', 'viewer'], isPlaceholder: false, section: 'views' },
-      { text: 'Inventory', path: '/inventory', icon: <InventoryIcon />, roles: ['admin', 'manager', 'warehouse_staff', 'accountant', 'viewer'], isPlaceholder: false, section: 'views' },
-      { text: 'Reports', path: '/reports', icon: <ReportsIcon />, roles: ['admin', 'manager', 'accountant'], isPlaceholder: false, section: 'views' },
+      { text: 'Dashboard', path: '/dashboard', icon: <DashboardIcon />, roles: ['Administrator', 'Manager', 'Warehouse Staff', 'Accountant', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'views' },
+      { text: 'Inventory', path: '/inventory', icon: <InventoryIcon />, roles: ['Administrator', 'Manager', 'Warehouse Staff', 'Accountant', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'views' },
+      { text: 'Reports', path: '/reports', icon: <ReportsIcon />, roles: ['Administrator', 'Manager', 'Accountant', 'Super Administrator'], isPlaceholder: false, section: 'views' },
       
       // Master Data
-      { text: 'SKUs', path: '/skus', icon: <SKUsIcon />, roles: ['admin', 'manager', 'viewer'], isPlaceholder: false, section: 'masterData' },
-      { text: 'Warehouses', path: '/warehouses', icon: <WarehouseIcon />, roles: ['admin', 'manager'], isPlaceholder: false, section: 'masterData' },
-      { text: 'Companies', path: '/companies', icon: <BusinessIcon />, roles: ['admin', 'manager', 'accountant', 'viewer'], isPlaceholder: false, section: 'masterData' },
+      { text: 'SKUs', path: '/skus', icon: <SKUsIcon />, roles: ['Administrator', 'Manager', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'masterData' },
+      { text: 'Warehouses', path: '/warehouses', icon: <WarehouseIcon />, roles: ['Administrator', 'Manager', 'Super Administrator'], isPlaceholder: false, section: 'masterData' },
+      { text: 'Companies', path: '/companies', icon: <BusinessIcon />, roles: ['Administrator', 'Manager', 'Accountant', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'masterData' },
       
       // Settings
-      { text: 'FX Rates', path: '/settings/fx-rates', icon: <FXIcon />, roles: ['admin', 'manager'], isPlaceholder: false, section: 'settings' },
-      { text: 'Personal Settings', path: '/settings/account', icon: <SettingsIcon />, roles: ['admin', 'manager', 'warehouse_staff', 'accountant', 'viewer'], isPlaceholder: false, section: 'settings' },
-      { text: 'Manage Users', path: '/settings/users', icon: <SettingsIcon />, roles: ['admin'], isPlaceholder: false, section: 'settings' },
-      { text: 'System Settings', path: '/settings/system', icon: <SettingsIcon />, roles: ['admin', 'manager'], isPlaceholder: false, section: 'settings' },
+      { text: 'FX Rates', path: '/settings/fx-rates', icon: <FXIcon />, roles: ['Administrator', 'Manager', 'Super Administrator'], isPlaceholder: false, section: 'settings' },
+      { text: 'Personal Settings', path: '/settings/account', icon: <SettingsIcon />, roles: ['Administrator', 'Manager', 'Warehouse Staff', 'Accountant', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'settings' },
+      { text: 'Manage Users', path: '/settings/users', icon: <SettingsIcon />, roles: ['Administrator', 'Super Administrator'], isPlaceholder: false, section: 'settings' },
+      { text: 'System Settings', path: '/settings/system', icon: <SettingsIcon />, roles: ['Administrator', 'Manager', 'Super Administrator'], isPlaceholder: false, section: 'settings' },
+      { text: 'Global Settings', path: '/settings/global', icon: <SettingsIcon />, roles: ['Super Administrator'], isPlaceholder: false, section: 'settings' },
     ];
 
     // If profile is not loaded yet, show at least Dashboard (available to all roles)
     if (!profile) {
       return [{ text: 'Dashboard', path: '/dashboard', icon: <DashboardIcon />, roles: [], isPlaceholder: true, section: 'views' }];
+    }
+
+    // Super administrators can see all menu items
+    if (profile.role === 'Super Administrator') {
+      return baseItems;
     }
 
     return baseItems.filter(item => item.roles.includes(profile.role));

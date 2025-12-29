@@ -17,11 +17,13 @@ import {
 import { Save as SaveIcon } from '@mui/icons-material';
 import apiClient from '../../services/apiClient';
 import { useAuth } from '../../contexts/AuthContext';
-import { AppSettings, UpdateAppSettingsRequest, CURRENCIES } from '../../types/appSettings';
+import { AppSettings, UpdateAppSettingsRequest } from '../../types/appSettings';
+import { useCurrencies } from '../../hooks/useCurrencies';
 import toast from 'react-hot-toast';
 
 const SystemSettingsPage: React.FC = () => {
   const { profile } = useAuth();
+  const { currencies, loading: currenciesLoading } = useCurrencies();
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -37,7 +39,7 @@ const SystemSettingsPage: React.FC = () => {
   });
 
   useEffect(() => {
-    if (profile && ['admin', 'manager'].includes(profile.role)) {
+    if (profile && ['Administrator', 'Manager', 'Super Administrator'].includes(profile.role)) {
       loadSettings();
     }
   }, [profile]);
@@ -84,11 +86,11 @@ const SystemSettingsPage: React.FC = () => {
     setFormData(prev => ({ ...prev, [field]: value }));
   };
 
-  if (!profile || !['admin', 'manager'].includes(profile.role)) {
+  if (!profile || !['Administrator', 'Manager', 'Super Administrator'].includes(profile.role)) {
     return (
       <Box>
         <Alert severity="error">
-          You do not have permission to access system settings. Admin or Manager role required.
+          You do not have permission to access system settings. Admin, Manager, or Super Administrator role required.
         </Alert>
       </Box>
     );
@@ -188,13 +190,23 @@ const SystemSettingsPage: React.FC = () => {
                 value={formData.default_reporting_currency || 'USD'}
                 label="Default Reporting Currency"
                 onChange={(e) => handleChange('default_reporting_currency', e.target.value)}
+                disabled={currencies.length === 0 || currenciesLoading}
               >
-                {CURRENCIES.map((currency) => (
-                  <MenuItem key={currency.value} value={currency.value}>
-                    {currency.label}
-                  </MenuItem>
-                ))}
+                {currencies.length === 0 ? (
+                  <MenuItem disabled>No currencies available</MenuItem>
+                ) : (
+                  currencies.map((currency) => (
+                    <MenuItem key={currency.code} value={currency.code}>
+                      {currency.code} - {currency.name}
+                    </MenuItem>
+                  ))
+                )}
               </Select>
+              {currencies.length === 0 && (
+                <Typography variant="caption" color="error" sx={{ mt: 0.5, display: 'block' }}>
+                  No currencies configured. Please add currencies to the database.
+                </Typography>
+              )}
             </FormControl>
           </Grid>
 
@@ -205,12 +217,17 @@ const SystemSettingsPage: React.FC = () => {
                 value={formData.default_supply_currency || 'USD'}
                 label="Default Supply Currency"
                 onChange={(e) => handleChange('default_supply_currency', e.target.value)}
+                disabled={currencies.length === 0 || currenciesLoading}
               >
-                {CURRENCIES.map((currency) => (
-                  <MenuItem key={currency.value} value={currency.value}>
-                    {currency.label}
-                  </MenuItem>
-                ))}
+                {currencies.length === 0 ? (
+                  <MenuItem disabled>No currencies available</MenuItem>
+                ) : (
+                  currencies.map((currency) => (
+                    <MenuItem key={currency.code} value={currency.code}>
+                      {currency.code} - {currency.name}
+                    </MenuItem>
+                  ))
+                )}
               </Select>
             </FormControl>
           </Grid>
@@ -222,12 +239,17 @@ const SystemSettingsPage: React.FC = () => {
                 value={formData.default_sales_currency || 'KES'}
                 label="Default Sales Currency"
                 onChange={(e) => handleChange('default_sales_currency', e.target.value)}
+                disabled={currencies.length === 0 || currenciesLoading}
               >
-                {CURRENCIES.map((currency) => (
-                  <MenuItem key={currency.value} value={currency.value}>
-                    {currency.label}
-                  </MenuItem>
-                ))}
+                {currencies.length === 0 ? (
+                  <MenuItem disabled>No currencies available</MenuItem>
+                ) : (
+                  currencies.map((currency) => (
+                    <MenuItem key={currency.code} value={currency.code}>
+                      {currency.code} - {currency.name}
+                    </MenuItem>
+                  ))
+                )}
               </Select>
             </FormControl>
           </Grid>

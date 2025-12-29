@@ -46,10 +46,17 @@ const DashboardPage: React.FC = () => {
     try {
       setLoading(true);
       const response = await apiClient.get('/api/dashboard/stats');
-      setStats(response.data.data);
+      if (response.data.success && response.data.data) {
+        setStats(response.data.data);
+      } else {
+        console.error('Unexpected response format:', response.data);
+        toast.error('Unexpected response format from server');
+      }
     } catch (error: any) {
       console.error('Error loading dashboard stats:', error);
-      toast.error('Failed to load dashboard data');
+      console.error('Error response:', error.response?.data);
+      const errorMessage = error.response?.data?.error?.message || error.response?.data?.error || error.message || 'Failed to load dashboard data';
+      toast.error(errorMessage);
     } finally {
       setLoading(false);
     }
@@ -63,11 +70,11 @@ const DashboardPage: React.FC = () => {
     );
   }
 
-  const role = profile?.role || 'viewer';
-  const isWarehouseStaff = role === 'warehouse_staff';
-  const isManager = role === 'manager' || role === 'admin';
-  const isAccountant = role === 'accountant';
-  const isViewer = role === 'viewer';
+  const role = profile?.role || 'Viewer';
+  const isWarehouseStaff = role === 'Warehouse Staff';
+  const isManager = role === 'Manager' || role === 'Administrator';
+  const isAccountant = role === 'Accountant';
+  const isViewer = role === 'Viewer';
 
   //Format currency
   const formatCurrency = (amount: number, currency: string = 'KES') => {

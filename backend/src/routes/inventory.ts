@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
 import path from 'path';
 import { authenticateUser } from '../middleware/auth';
+import { addOrganizationFilter } from '../utils/organizationFilter';
 
 //Load environment variables
 const envPath = path.resolve(__dirname, '../../.env');
@@ -33,6 +34,8 @@ router.get('/bales', authenticateUser, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
 
     //Get query parameters
     const {
@@ -57,6 +60,8 @@ router.get('/bales', authenticateUser, async (req: Request, res: Response) => {
         containers(container_code)
       `, { count: 'exact' })
       .eq('is_test', isTest);
+    
+    query = addOrganizationFilter(query, userRole, userOrgId);
 
     //Apply filters
     if (warehouse_id) {

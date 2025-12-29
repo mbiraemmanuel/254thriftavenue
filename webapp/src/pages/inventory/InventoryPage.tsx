@@ -191,7 +191,7 @@ const InventoryPage: React.FC = () => {
     exportToExcel(headers, rows, 'inventory-bales');
   };
 
-  const canEditStatus = profile?.role === 'admin' || profile?.role === 'manager' || profile?.role === 'warehouse_staff';
+  const canEditStatus = profile?.role === 'Administrator' || profile?.role === 'Manager' || profile?.role === 'Warehouse Staff';
 
   return (
     <Box>

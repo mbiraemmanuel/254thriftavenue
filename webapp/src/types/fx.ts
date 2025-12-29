@@ -1,27 +1,25 @@
-export type CurrencyCode = 'USD' | 'KES' | 'CNY';
+import { CurrencyCode } from './currency';
 
-export interface DailyFXRate {
-  id: string;
-  rate_date: string; // ISO date string (YYYY-MM-DD)
-  usd_to_kes: number | null;
-  usd_to_cny: number | null;
-  kes_to_cny: number | null;
-  created_by?: string | null;
-  created_at: string;
-  updated_by?: string | null;
-  updated_at: string;
-}
-
-export interface CreateFXRateRequest {
-  rate_date: string; // ISO date string (YYYY-MM-DD)
-  usd_to_kes?: number | null;
-  usd_to_cny?: number | null;
-  kes_to_cny?: number | null;
-}
+// Re-export CurrencyCode for backward compatibility
+export type { CurrencyCode };
 
 export const CURRENCIES: { value: CurrencyCode; label: string }[] = [
   { value: 'USD', label: 'USD' },
   { value: 'KES', label: 'KES' },
   { value: 'CNY', label: 'CNY' },
 ];
+
+export interface DailyFXRate {
+  rate_date: string; // ISO date string (YYYY-MM-DD)
+  rates: { [currencyCode: string]: number }; // { "USD": 1.0, "KES": 150.50, "CNY": 7.25, ... }
+  created_at?: string;
+  updated_at?: string;
+  created_by?: string | null;
+  updated_by?: string | null;
+}
+
+export interface CreateFXRateRequest {
+  rate_date: string; // ISO date string (YYYY-MM-DD)
+  rates: { [currencyCode: string]: number | null }; // Dynamic rates: { "KES": 150.50, "CNY": 7.25, ... } (USD not included, added automatically)
+}
 

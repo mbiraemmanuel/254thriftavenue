@@ -93,7 +93,7 @@ const DealsPage: React.FC = () => {
     status: 'open',
   });
 
-  const canEdit = profile?.role === 'admin' || profile?.role === 'manager';
+  const canEdit = profile?.role === 'Administrator' || profile?.role === 'Manager';
 
   useEffect(() => {
     loadCompanies();
@@ -921,7 +921,7 @@ const DealsPage: React.FC = () => {
                   label="Currency"
                   onChange={(e) => setDealFormData({ ...dealFormData, currency_code: e.target.value as CurrencyCode })}
                 >
-                  {CURRENCIES.map(currency => (
+                  {CURRENCIES.map((currency: { value: CurrencyCode; label: string }) => (
                     <MenuItem key={currency.value} value={currency.value}>{currency.label}</MenuItem>
                   ))}
                 </Select>

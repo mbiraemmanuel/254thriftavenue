@@ -1,4 +1,7 @@
-export type CurrencyCode = 'USD' | 'KES' | 'CNY';
+import { CurrencyCode } from './currency';
+
+// Re-export CurrencyCode for backward compatibility
+export type { CurrencyCode };
 
 export interface AppSettings {
   id: string | null;

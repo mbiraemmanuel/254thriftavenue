@@ -28,20 +28,56 @@ const getSupabaseClient = () => {
 
 const router = Router();
 
-// Get all users with profiles (admin only)
+// Get all users with profiles (admin only, filtered by organization)
 router.get('/', authenticateUser, async (req: Request, res: Response) => {
   try {
-    // Only admins can view all users
-    if (req.user?.profile?.role !== 'admin') {
+    // Only administrators and super administrators can view users
+    // Check both req.user.role (set by middleware) and req.user.profile.role for compatibility
+    const userRole = req.user?.role || req.user?.profile?.role;
+    const allowedRoles = ['Administrator', 'Super Administrator']; // Updated enum values
+    
+    console.log('Users route - User role check:', {
+      'req.user.role': req.user?.role,
+      'req.user.profile.role': req.user?.profile?.role,
+      'userRole (resolved)': userRole,
+      'allowedRoles': allowedRoles,
+      'isAllowed': userRole && allowedRoles.includes(userRole),
+      'userRole type': typeof userRole,
+      'userRole === Super Administrator': userRole === 'Super Administrator',
+      'userRole === super_admin': userRole === 'super_admin',
+    });
+    
+    // Check if user has Administrator or Super Administrator role
+    const isAdmin = userRole === 'Administrator';
+    const isSuperAdmin = userRole === 'Super Administrator';
+    
+    if (!userRole || (!isAdmin && !isSuperAdmin)) {
+      console.error('Access denied - userRole:', userRole, 'isAdmin:', isAdmin, 'isSuperAdmin:', isSuperAdmin);
       return res.status(403).json({
         success: false,
         error: {
-          message: 'Only admins can view all users',
+          message: 'Only administrators and super administrators can view users',
+          details: `Your role: ${userRole}, Required: Administrator or Super Administrator`,
         },
       });
     }
 
+    console.log('Access granted - Fetching users for role:', userRole, 'organization_id:', req.user?.profile?.organization_id);
     const supabase = getSupabaseClient();
+    const userOrgId = req.user?.profile?.organization_id;
+
+    // Build query - super admins see all, regular admins see only their organization
+    let query = supabase
+      .from('profiles')
+      .select(`
+        *,
+        organization:organizations(id, name, code)
+      `);
+
+    // Filter by organization if not super admin
+    if (userRole !== 'Super Administrator' && userOrgId) {
+      query = query.eq('organization_id', userOrgId);
+    }
 
     // Get all profiles
     // Try ordering by last_name/first_name first, fallback to full_name if columns don't exist
@@ -49,26 +85,44 @@ router.get('/', authenticateUser, async (req: Request, res: Response) => {
     let error: any = null;
     
     // First try with new columns (first_name, last_name)
-    const { data: profilesNew, error: errorNew } = await supabase
-      .from('profiles')
-      .select('*')
+    const { data: profilesNew, error: errorNew } = await query
       .order('last_name', { ascending: true, nullsFirst: false })
       .order('first_name', { ascending: true, nullsFirst: false });
     
     if (errorNew) {
       // If that fails, try with full_name (backward compatibility)
       console.warn('Ordering by first_name/last_name failed, trying full_name:', errorNew);
-      const { data: profilesOld, error: errorOld } = await supabase
+      
+      // Rebuild query for fallback
+      let fallbackQuery = supabase
         .from('profiles')
-        .select('*')
+        .select(`
+          *,
+          organization:organizations(id, name, code)
+        `);
+      
+      if (userRole !== 'Super Administrator' && userOrgId) {
+        fallbackQuery = fallbackQuery.eq('organization_id', userOrgId);
+      }
+      
+      const { data: profilesOld, error: errorOld } = await fallbackQuery
         .order('full_name', { ascending: true, nullsFirst: false });
       
       if (errorOld) {
         // If that also fails, just get profiles without ordering
         console.warn('Ordering by full_name also failed, getting profiles without order:', errorOld);
-        const { data: profilesNoOrder, error: errorNoOrder } = await supabase
+        let noOrderQuery = supabase
           .from('profiles')
-          .select('*');
+          .select(`
+            *,
+            organization:organizations(id, name, code)
+          `);
+        
+        if (userRole !== 'Super Administrator' && userOrgId) {
+          noOrderQuery = noOrderQuery.eq('organization_id', userOrgId);
+        }
+        
+        const { data: profilesNoOrder, error: errorNoOrder } = await noOrderQuery;
         
         if (errorNoOrder) {
           error = errorNoOrder;
@@ -230,7 +284,10 @@ router.patch('/me', authenticateUser, async (req: Request, res: Response) => {
       .from('profiles')
       .update(filteredData)
       .eq('id', userId)
-      .select()
+      .select(`
+        *,
+        organization:organizations(id, name, code)
+      `)
       .single();
 
     if (error) throw error;
@@ -250,16 +307,17 @@ router.patch('/me', authenticateUser, async (req: Request, res: Response) => {
   }
 });
 
-// Update user profile (admin only)
+// Update user profile (admin only, super admin can change organization)
 // IMPORTANT: This route must be defined AFTER /me to avoid "me" being treated as a UUID
 router.patch('/:id', authenticateUser, async (req: Request, res: Response) => {
   try {
-    // Only admins can update user profiles
-    if (req.user?.profile?.role !== 'admin') {
+    const userRole = req.user?.profile?.role;
+    // Only administrators and super administrators can update user profiles
+    if (userRole !== 'Administrator' && userRole !== 'Super Administrator') {
       return res.status(403).json({
         success: false,
         error: {
-          message: 'Only admins can update user profiles',
+          message: 'Only administrators and super administrators can update user profiles',
         },
       });
     }
@@ -268,6 +326,7 @@ router.patch('/:id', authenticateUser, async (req: Request, res: Response) => {
     const userId = req.user!.id;
     const { id } = req.params;
     const updateData = req.body;
+    const userOrgId = req.user?.profile?.organization_id;
 
     // Validate that id is a valid UUID (not "me")
     if (id === 'me') {
@@ -277,6 +336,27 @@ router.patch('/:id', authenticateUser, async (req: Request, res: Response) => {
           message: 'Use /api/users/me endpoint to update your own profile',
         },
       });
+    }
+
+    // Check if user is trying to update a user from a different organization
+    // (unless they're a super admin)
+    if (userRole !== 'Super Administrator') {
+      const { data: targetUser, error: targetError } = await supabase
+        .from('profiles')
+        .select('organization_id')
+        .eq('id', id)
+        .single();
+
+      if (targetError) throw targetError;
+
+      if (targetUser?.organization_id !== userOrgId) {
+        return res.status(403).json({
+          success: false,
+          error: {
+            message: 'You can only update users from your own organization',
+          },
+        });
+      }
     }
 
     // Allowed fields for update
@@ -292,6 +372,71 @@ router.patch('/:id', authenticateUser, async (req: Request, res: Response) => {
       'preferred_reporting_currency',
       'test_mode_enabled',
     ];
+
+    // Only super administrators can change organization_id
+    if (userRole === 'Super Administrator' && updateData.organization_id !== undefined) {
+      allowedFields.push('organization_id');
+      
+      // Validate organization exists
+      if (updateData.organization_id) {
+        const { data: org, error: orgError } = await supabase
+          .from('organizations')
+          .select('id')
+          .eq('id', updateData.organization_id)
+          .single();
+
+        if (orgError || !org) {
+          return res.status(400).json({
+            success: false,
+            error: {
+              message: 'Invalid organization ID',
+            },
+          });
+        }
+      }
+    }
+
+    // Admins cannot change organization_id
+    if (userRole === 'Administrator' && updateData.organization_id !== undefined) {
+      return res.status(403).json({
+        success: false,
+        error: {
+          message: 'Admins cannot change user organization',
+        },
+      });
+    }
+
+    // Role change validation
+    if (updateData.role !== undefined) {
+      const newRole = updateData.role;
+      const currentUserIsAdmin = userRole === 'Administrator';
+      const currentUserIsSuperAdmin = userRole === 'Super Administrator';
+      const isChangingToSuperAdmin = newRole === 'Super Administrator';
+      const isChangingSelf = id === userId;
+      
+      // Get current role of target user
+      const { data: targetUserProfile, error: targetProfileError } = await supabase
+        .from('profiles')
+        .select('role, organization_id')
+        .eq('id', id)
+        .single();
+      
+      if (targetProfileError) throw targetProfileError;
+      const targetUserCurrentRole = targetUserProfile?.role;
+      
+      // Admins cannot elevate anyone (including themselves) to Super Administrator
+      if (currentUserIsAdmin && isChangingToSuperAdmin) {
+        return res.status(403).json({
+          success: false,
+          error: {
+            message: 'Admins cannot elevate users to Super Administrator role',
+          },
+        });
+      }
+      
+      // Super admins can change roles, but we'll require confirmation on frontend for Super Administrator elevation
+      // (Backend allows it, frontend will show confirmation)
+    }
 
     // Filter to only allowed fields
     const filteredData: any = {};
@@ -309,7 +454,10 @@ router.patch('/:id', authenticateUser, async (req: Request, res: Response) => {
       .from('profiles')
       .update(filteredData)
       .eq('id', id)
-      .select()
+      .select(`
+        *,
+        organization:organizations(id, name, code)
+      `)
       .single();
 
     if (error) throw error;
@@ -333,7 +481,7 @@ router.patch('/:id', authenticateUser, async (req: Request, res: Response) => {
 router.patch('/:id/test-mode', authenticateUser, async (req: Request, res: Response) => {
   try {
     // Only admins can toggle test mode
-    if (req.user?.profile?.role !== 'admin') {
+    if (req.user?.profile?.role !== 'Administrator') {
       return res.status(403).json({
         success: false,
         error: {

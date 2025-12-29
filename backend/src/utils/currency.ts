@@ -1,73 +1,73 @@
 /**
  * Currency Conversion Utilities
  * 
- * Provides functions for converting between USD, KES, and CNY
- * using daily FX rates from the database.
+ * Provides functions for converting between currencies using daily FX rates from the database.
+ * USD is the base currency - all rates are stored as USD to X.
  */
 
-import { CurrencyCode } from '../types/fx';
+import { CurrencyCode, DailyFXRate } from '../types/fx';
 
+/**
+ * FXRate interface for currency conversion utilities
+ * Accepts either the new DailyFXRate format or a simple rates object
+ */
 export interface FXRate {
-  id: string;
-  usd_to_kes: number | null;
-  usd_to_cny: number | null;
-  kes_to_cny: number | null;
+  rates: { [currencyCode: string]: number }; // { "USD": 1.0, "KES": 150.50, "CNY": 7.25, ... }
 }
 
 /**
  * Get the conversion rate from one currency to another
+ * USD is the base currency - all conversions go through USD if needed
  * @param fromCurrency Source currency
  * @param toCurrency Target currency
- * @param fxRate FX rate object with conversion rates
+ * @param fxRate FX rate object with conversion rates (DailyFXRate or FXRate)
  * @returns Conversion rate (multiply source amount by this to get target amount)
  */
 export function getConversionRate(
   fromCurrency: CurrencyCode,
   toCurrency: CurrencyCode,
-  fxRate: FXRate
+  fxRate: DailyFXRate | FXRate
 ): number {
   // Same currency, no conversion needed
   if (fromCurrency === toCurrency) {
     return 1;
   }
 
-  // Direct rates available in fxRate
-  if (fromCurrency === 'USD' && toCurrency === 'KES' && fxRate.usd_to_kes) {
-    return fxRate.usd_to_kes;
-  }
-  if (fromCurrency === 'USD' && toCurrency === 'CNY' && fxRate.usd_to_cny) {
-    return fxRate.usd_to_cny;
-  }
-  if (fromCurrency === 'KES' && toCurrency === 'CNY' && fxRate.kes_to_cny) {
-    return fxRate.kes_to_cny;
+  // Get rates from DailyFXRate or FXRate format
+  const rates = 'rates' in fxRate ? fxRate.rates : (fxRate as any).rates_jsonb || {};
+
+  // Ensure USD is always 1.0
+  if (!rates.USD) {
+    rates.USD = 1.0;
   }
 
-  // Reverse rates (inverse)
-  if (fromCurrency === 'KES' && toCurrency === 'USD' && fxRate.usd_to_kes) {
-    return 1 / fxRate.usd_to_kes;
-  }
-  if (fromCurrency === 'CNY' && toCurrency === 'USD' && fxRate.usd_to_cny) {
-    return 1 / fxRate.usd_to_cny;
-  }
-  if (fromCurrency === 'CNY' && toCurrency === 'KES' && fxRate.kes_to_cny) {
-    return 1 / fxRate.kes_to_cny;
-  }
-
-  // Cross-conversion through USD
-  if (fromCurrency === 'KES' && toCurrency === 'CNY') {
-    if (fxRate.usd_to_kes && fxRate.usd_to_cny) {
-      // KES -> USD -> CNY
-      return (1 / fxRate.usd_to_kes) * fxRate.usd_to_cny;
+  // USD to X: use rate directly
+  if (fromCurrency === 'USD') {
+    const rate = rates[toCurrency];
+    if (rate && rate > 0) {
+      return rate;
     }
-  }
-  if (fromCurrency === 'CNY' && toCurrency === 'KES') {
-    if (fxRate.usd_to_kes && fxRate.usd_to_cny) {
-      // CNY -> USD -> KES
-      return (1 / fxRate.usd_to_cny) * fxRate.usd_to_kes;
-    }
+    throw new Error(`USD to ${toCurrency} rate not available`);
   }
 
-  // If no rate available, throw error
+  // X to USD: use inverse of rate
+  if (toCurrency === 'USD') {
+    const rate = rates[fromCurrency];
+    if (rate && rate > 0) {
+      return 1 / rate;
+    }
+    throw new Error(`${fromCurrency} to USD rate not available`);
+  }
+
+  // X to Y (both non-USD): convert X -> USD -> Y
+  const fromRate = rates[fromCurrency];
+  const toRate = rates[toCurrency];
+  
+  if (fromRate && toRate && fromRate > 0) {
+    // X -> USD -> Y = (1 / fromRate) * toRate
+    return (1 / fromRate) * toRate;
+  }
+
   throw new Error(
     `Cannot convert from ${fromCurrency} to ${toCurrency}. Required FX rates not available.`
   );
@@ -78,25 +78,27 @@ export function getConversionRate(
  * @param amount Amount to convert
  * @param fromCurrency Source currency
  * @param toCurrency Target currency
- * @param fxRate FX rate object with conversion rates
+ * @param fxRate FX rate object with conversion rates (DailyFXRate or FXRate)
  * @returns Converted amount
  */
 export function convertCurrency(
   amount: number,
   fromCurrency: CurrencyCode,
   toCurrency: CurrencyCode,
-  fxRate: FXRate
+  fxRate: DailyFXRate | FXRate
 ): number {
   const rate = getConversionRate(fromCurrency, toCurrency, fxRate);
   return amount * rate;
 }
 
 /**
- * Round currency amount to 2 decimal places (standard for currency)
+ * Round currency amount to specified decimal places
  * @param amount Amount to round
+ * @param decimals Number of decimal places (default: 2)
  * @returns Rounded amount
  */
-export function roundCurrency(amount: number): number {
-  return Math.round(amount * 100) / 100;
+export function roundCurrency(amount: number, decimals: number = 2): number {
+  const factor = Math.pow(10, decimals);
+  return Math.round(amount * factor) / factor;
 }
 

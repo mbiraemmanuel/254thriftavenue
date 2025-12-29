@@ -89,7 +89,7 @@ const ShipmentsPage: React.FC = () => {
     quantity: 1,
   });
 
-  const canEdit = profile?.role === 'admin' || profile?.role === 'manager' || profile?.role === 'warehouse_staff';
+  const canEdit = profile?.role === 'Administrator' || profile?.role === 'Manager' || profile?.role === 'Warehouse Staff';
 
   useEffect(() => {
     loadCompanies();

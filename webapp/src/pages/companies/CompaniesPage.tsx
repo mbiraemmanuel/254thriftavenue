@@ -96,7 +96,7 @@ const CompaniesPage: React.FC = () => {
     is_active: true,
   });
 
-  const canEdit = profile?.role === 'admin' || profile?.role === 'manager';
+  const canEdit = profile?.role === 'Administrator' || profile?.role === 'Manager';
 
   useEffect(() => {
     loadCompanies();

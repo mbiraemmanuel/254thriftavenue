@@ -1,7 +1,9 @@
+import { CurrencyCode } from './currency';
+import { Company } from './company';
+
 export type SalesOrderStatus = 'draft' | 'finalized' | 'cancelled';
 export type PaymentMethod = 'cash' | 'mpesa' | 'bank_transfer' | 'credit';
 export type PaymentStatus = 'unpaid' | 'partial' | 'paid';
-export type CurrencyCode = 'USD' | 'KES' | 'CNY';
 
 export interface SalesOrder {
   id: string;
@@ -44,8 +46,6 @@ export interface SalesOrderLine {
   updated_by?: string | null;
   updated_at: string;
 }
-
-import { Company } from './company';
 
 export interface SalesOrderWithLines extends SalesOrder {
   lines?: SalesOrderLine[];

@@ -3,16 +3,16 @@
   "version": "1.0.0",
   "description": "254 Thrift Avenue - Business Management System",
   "scripts": {
-    "setup:env": "node scripts/setup-env.js",
+    "setup:env": "node resources/scripts/setup-env.js",
     "dev:web": "npm start --prefix webapp",
     "dev:backend": "npm run dev --prefix backend",
-    "dev:all": "npm run setup:env && npm-run-all --parallel dev:backend dev:web",
+    "dev:all": "npm run setup:env && concurrently --kill-others-on-fail --kill-others \"npm run dev:backend\" \"npm run dev:web\"",
     "install:all": "npm install && cd webapp && npm install && cd ../backend && npm install",
     "build:all": "cd webapp && npm run build && cd ../backend && npm run build",
     "build:web": "cd webapp && npm run build",
     "build:backend": "cd backend && npm run build",
     "vercel-build": "npm run build:all",
-    "deploy:vercel": "node scripts/deploy-vercel.js"
+    "deploy:vercel": "node resources/scripts/deploy-vercel.js"
   },
   "devDependencies": {
     "concurrently": "^8.2.2",

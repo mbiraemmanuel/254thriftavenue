@@ -1,6 +1,6 @@
 export type BaleStatus = 'in_transit' | 'in_stock' | 'reserved' | 'sold' | 'damaged' | 'lost';
 export type BaleGrade = 'standard' | 'premium' | 'extra_premium' | 'super_premium' | 'grade_one' | 'grade_b' | 'creme' | 'mixed' | 'new';
-export type CurrencyCode = 'USD' | 'KES' | 'CNY';
+import { CurrencyCode } from './currency';
 
 export interface Bale {
   id: string;

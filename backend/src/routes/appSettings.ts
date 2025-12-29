@@ -77,7 +77,7 @@ router.get('/', authenticateUser, async (req: Request, res: Response) => {
 });
 
 // Update app settings (admin/manager only)
-router.put('/', authenticateUser, authorizeRoles(['admin', 'manager']), async (req: Request, res: Response) => {
+router.put('/', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'Super Administrator']), async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const userId = req.user!.id;

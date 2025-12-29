@@ -4,6 +4,7 @@ import { config } from 'dotenv';
 import path from 'path';
 import { authenticateUser } from '../middleware/auth';
 import { CreateSKURequest, UpdateSKURequest } from '../types/sku';
+import { addOrganizationFilter, getUserOrganizationId } from '../utils/organizationFilter';
 
 // Load environment variables
 const envPath = path.resolve(__dirname, '../../.env');
@@ -29,15 +30,19 @@ const getSupabaseClient = () => {
 
 const router = Router();
 
-// Get all SKUs (SKUs are global catalog items, not filtered by test mode)
+// Get all SKUs (filtered by organization)
 router.get('/', authenticateUser, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
 
-    const { data, error } = await supabase
+    let query = supabase
       .from('skus')
-      .select('*')
-      .order('sku_code', { ascending: true });
+      .select('*');
+    
+    query = addOrganizationFilter(query, userRole, userOrgId);
+    const { data, error } = await query.order('sku_code', { ascending: true });
 
     if (error) throw error;
 
@@ -61,12 +66,16 @@ router.get('/:id', authenticateUser, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const { id } = req.params;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
 
-    const { data, error } = await supabase
+    let query = supabase
       .from('skus')
       .select('*')
-      .eq('id', id)
-      .single();
+      .eq('id', id);
+    
+    query = addOrganizationFilter(query, userRole, userOrgId);
+    const { data, error } = await query.single();
 
     if (error) throw error;
 

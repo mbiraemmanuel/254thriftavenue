@@ -17,8 +17,8 @@ import {
 import { Save as SaveIcon } from '@mui/icons-material';
 import apiClient from '../../services/apiClient';
 import { useAuth } from '../../contexts/AuthContext';
-import { CurrencyCode } from '../../types/profile';
-import { CURRENCIES } from '../../types/appSettings';
+import { CurrencyCode } from '../../types/currency';
+import { useCurrencies } from '../../hooks/useCurrencies';
 import toast from 'react-hot-toast';
 
 interface Warehouse {
@@ -31,6 +31,7 @@ interface Warehouse {
 
 const AccountSettingsPage: React.FC = () => {
   const { profile, user, loadProfile } = useAuth();
+  const { currencies, loading: currenciesLoading } = useCurrencies();
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -280,6 +281,16 @@ const AccountSettingsPage: React.FC = () => {
             />
           </Grid>
 
+          <Grid item xs={12} md={6}>
+            <TextField
+              fullWidth
+              label="Organization"
+              value={profile.organization?.name || profile.organization_id || 'N/A'}
+              disabled
+              helperText="Your organization assignment"
+            />
+          </Grid>
+
           {/* Preferences Section */}
           <Grid item xs={12}>
             <Typography variant="h6" gutterBottom sx={{ mt: 2 }}>
@@ -327,12 +338,17 @@ const AccountSettingsPage: React.FC = () => {
                 value={formData.preferred_supply_currency || 'USD'}
                 label="Preferred Supply Currency"
                 onChange={(e) => handleChange('preferred_supply_currency', e.target.value)}
+                disabled={currencies.length === 0 || currenciesLoading}
               >
-                {CURRENCIES.map((currency) => (
-                  <MenuItem key={currency.value} value={currency.value}>
-                    {currency.label}
-                  </MenuItem>
-                ))}
+                {currencies.length === 0 ? (
+                  <MenuItem disabled>No currencies available</MenuItem>
+                ) : (
+                  currencies.map((currency) => (
+                    <MenuItem key={currency.code} value={currency.code}>
+                      {currency.code} - {currency.name}
+                    </MenuItem>
+                  ))
+                )}
               </Select>
             </FormControl>
           </Grid>
@@ -344,12 +360,17 @@ const AccountSettingsPage: React.FC = () => {
                 value={formData.preferred_sales_currency || 'KES'}
                 label="Preferred Sales Currency"
                 onChange={(e) => handleChange('preferred_sales_currency', e.target.value)}
+                disabled={currencies.length === 0 || currenciesLoading}
               >
-                {CURRENCIES.map((currency) => (
-                  <MenuItem key={currency.value} value={currency.value}>
-                    {currency.label}
-                  </MenuItem>
-                ))}
+                {currencies.length === 0 ? (
+                  <MenuItem disabled>No currencies available</MenuItem>
+                ) : (
+                  currencies.map((currency) => (
+                    <MenuItem key={currency.code} value={currency.code}>
+                      {currency.code} - {currency.name}
+                    </MenuItem>
+                  ))
+                )}
               </Select>
             </FormControl>
           </Grid>
@@ -361,12 +382,17 @@ const AccountSettingsPage: React.FC = () => {
                 value={formData.preferred_reporting_currency || 'USD'}
                 label="Preferred Reporting Currency"
                 onChange={(e) => handleChange('preferred_reporting_currency', e.target.value)}
+                disabled={currencies.length === 0 || currenciesLoading}
               >
-                {CURRENCIES.map((currency) => (
-                  <MenuItem key={currency.value} value={currency.value}>
-                    {currency.label}
-                  </MenuItem>
-                ))}
+                {currencies.length === 0 ? (
+                  <MenuItem disabled>No currencies available</MenuItem>
+                ) : (
+                  currencies.map((currency) => (
+                    <MenuItem key={currency.code} value={currency.code}>
+                      {currency.code} - {currency.name}
+                    </MenuItem>
+                  ))
+                )}
               </Select>
             </FormControl>
           </Grid>
@@ -382,7 +408,7 @@ const AccountSettingsPage: React.FC = () => {
           <Grid item xs={12}>
             <Alert severity={profile.test_mode_enabled ? 'warning' : 'info'}>
               Test Mode: {profile.test_mode_enabled ? 'Enabled' : 'Disabled'}
-              {profile.role !== 'admin' && (
+              {profile.role !== 'Administrator' && (
                 <Typography variant="body2" sx={{ mt: 1 }}>
                   Test mode can only be changed by an administrator. Contact your admin if you need to change this setting.
                 </Typography>
