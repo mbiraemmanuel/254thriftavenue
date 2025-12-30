@@ -366,7 +366,7 @@ const BaleLabelsPage: React.FC = () => {
                 )}
                 {/* Company/Header */}
                 <Typography variant="h6" align="center" gutterBottom>
-                  254 Thrift Avenue
+                  BaleStream
                 </Typography>
 
                 {/* Bale Code - Large and Bold */}

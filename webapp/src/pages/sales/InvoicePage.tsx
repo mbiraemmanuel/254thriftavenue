@@ -149,7 +149,7 @@ const InvoicePage: React.FC = () => {
         {/* Header with branding */}
         <Box sx={{ mb: 4, textAlign: 'center' }}>
           <Typography variant="h4" component="h1" fontWeight="bold" gutterBottom>
-            254 Thrift Avenue
+            BaleStream
           </Typography>
           <Typography variant="body2" color="text.secondary">
             Invoice / Receipt
@@ -304,7 +304,7 @@ const InvoicePage: React.FC = () => {
             Thank you for your business!
           </Typography>
           <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: 'block' }}>
-            254 Thrift Avenue - Quality Second-Hand Goods
+            BaleStream - Complete CRM for Mitumba Operations
           </Typography>
         </Box>
       </Paper>

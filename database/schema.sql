@@ -18,7 +18,7 @@ CREATE TABLE public.activity_logs (
 );
 CREATE TABLE public.app_settings (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
-  brand_name text NOT NULL DEFAULT '254 Thrift Avenue'::text,
+  brand_name text NOT NULL DEFAULT 'BaleStream'::text,
   primary_color text NOT NULL DEFAULT '#000000'::text,
   secondary_color text NOT NULL DEFAULT '#FFFFFF'::text,
   logo_url text,

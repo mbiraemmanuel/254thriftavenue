@@ -1,10 +1,10 @@
-# 254 Thrift Avenue
+# BaleStream
 
 A comprehensive business management system for managing companies, deals, shipments, inventory, and bills.
 
 ## 🎯 Overview
 
-254 Thrift Avenue is a full-stack business management application designed to handle:
+BaleStream is a full-stack business management application designed to handle:
 - **Company Management**: Manage suppliers, buyers, and logistics partners
 - **Deal Management**: Track deals with multiple deal lines
 - **Shipment Management**: Handle incoming and outgoing shipments
@@ -36,7 +36,7 @@ A comprehensive business management system for managing companies, deals, shipme
 ## 📁 Project Structure
 
 ```
-254thriftavenue/
+balestream/
 ├── backend/              # Express API server
 │   ├── src/
 │   │   ├── config/       # Database and app configuration

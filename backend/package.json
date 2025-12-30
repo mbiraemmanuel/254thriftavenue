@@ -1,7 +1,7 @@
 {
-  "name": "254-thrift-avenue-backend",
+  "name": "balestream-backend",
   "version": "1.0.0",
-  "description": "Backend API for 254 Thrift Avenue",
+  "description": "Backend API for BaleStream",
   "main": "dist/index.js",
   "scripts": {
     "start": "node dist/index.js",
@@ -52,12 +52,12 @@
     "typescript": "^5.3.3"
   },
   "keywords": [
-    "254-thrift-avenue",
+    "balestream",
     "api",
     "express",
     "typescript",
     "supabase"
   ],
-  "author": "254 Thrift Avenue Team",
+  "author": "BaleStream Team",
   "license": "MIT"
 }

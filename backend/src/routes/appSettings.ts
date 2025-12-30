@@ -50,7 +50,7 @@ router.get('/', authenticateUser, async (req: Request, res: Response) => {
     if (error) {
       // If no record exists, get organization name for default brand_name
       if (error.code === 'PGRST116') {
-        let orgName = '254 Thrift Avenue';
+        let orgName = 'BaleStream';
         if (userOrgId) {
           const { data: org } = await supabase
             .from('organizations')

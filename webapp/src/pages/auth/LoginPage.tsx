@@ -31,7 +31,7 @@ const LoginPage: React.FC = () => {
       <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh' }}>
         <Paper elevation={3} sx={{ p: 4, width: '100%' }}>
           <Typography variant="h4" component="h1" gutterBottom align="center">
-            254 Thrift Avenue
+            BaleStream
           </Typography>
           <Typography variant="h6" component="h2" gutterBottom align="center" color="text.secondary">
             Sign In

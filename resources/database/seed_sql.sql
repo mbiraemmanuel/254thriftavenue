@@ -1,4 +1,4 @@
---seed.sql for 254 Thrift Avenue
+--seed.sql for BaleStream
 --Seeds organizations, base warehouse, sample SKUs, app settings, sample companies, contacts, and initial FX rates
 --This seed file matches the current schema (v2) with companies, contacts, organizations, and all required audit fields
 --
@@ -82,7 +82,7 @@ INSERT INTO public.app_settings (
 ) 
 SELECT 
   gen_random_uuid(),
-  '254 Thrift Avenue',
+  'BaleStream',
   '#1A1A1A',
   '#FFFFFF',
   NULL,
@@ -464,14 +464,14 @@ INSERT INTO public.companies (
 ) 
 SELECT
   gen_random_uuid(),
-  '254 Thrift Avenue - Internal',
+  'BaleStream - Internal',
   false, -- is_supplier
   false, -- is_buyer
   false, -- is_vendor
   false, -- is_logistics
   true,  -- is_internal
   '+254-20-111-2222',
-  'internal@254thriftavenue.com',
+  'internal@balestream.com',
   '123 Warehouse Street',
   'Nairobi',
   'Kenya',
@@ -483,7 +483,7 @@ SELECT
   now(),
   NULL::uuid,
   now()
-WHERE NOT EXISTS (SELECT 1 FROM public.companies WHERE name = '254 Thrift Avenue - Internal');
+WHERE NOT EXISTS (SELECT 1 FROM public.companies WHERE name = 'BaleStream - Internal');
 
 -- ============================================
 -- CONTACTS (Sample Contacts for Companies)
@@ -673,7 +673,7 @@ WHERE c.name = 'Shanghai Fashion Wholesale'
 LIMIT 1
 ON CONFLICT DO NOTHING;
 
---Contact for 254 Thrift Avenue - Internal (internal)
+--Contact for BaleStream - Internal (internal)
 INSERT INTO public.contacts (
   id,
   company_id,
@@ -696,7 +696,7 @@ SELECT
   'John Kamau',
   'Warehouse Manager',
   '+254-733-222-333',
-  'john.kamau@254thriftavenue.com',
+  'john.kamau@balestream.com',
   true,
   true,
   false,
@@ -706,7 +706,7 @@ SELECT
   NULL::uuid,
   now()
 FROM public.companies c
-WHERE c.name = '254 Thrift Avenue - Internal'
+WHERE c.name = 'BaleStream - Internal'
 LIMIT 1
 ON CONFLICT DO NOTHING;
 

@@ -1,4 +1,4 @@
---schema.sql for 254 Thrift Avenue
+--schema.sql for BaleStream
 --All tables follow global conventions: uuid PKs, timestamptz, numeric(14,2)
 --
 --⚠️ WARNING: This file is OUTDATED and kept for reference only.
@@ -221,7 +221,7 @@ CREATE TABLE activity_logs (
 --app_settings
 CREATE TABLE app_settings (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    brand_name text DEFAULT '254 Thrift Avenue',
+    brand_name text DEFAULT 'BaleStream',
     primary_color text DEFAULT '#000000',
     secondary_color text DEFAULT '#FFFFFF',
     logo_url text,

@@ -156,7 +156,7 @@ app.get('/health', async (req, res) => {
 
   if (req.accepts('html')) {
     res.send(`
-      <h1>254 Thrift Avenue Backend - Health</h1>
+      <h1>BaleStream Backend - Health</h1>
       <ul>
         <li>Status: <b>${healthData.status}</b></li>
         <li>Timestamp: ${healthData.timestamp}</li>
@@ -219,7 +219,7 @@ if (process.env.NODE_ENV === 'development') {
 // Friendly root route
 app.get('/', (req, res) => {
   const rootData = {
-    title: '254 Thrift Avenue Backend',
+    title: 'BaleStream Backend',
     port: BASE_PORT,
     host: os.hostname(),
     environment: process.env.NODE_ENV,
@@ -229,7 +229,7 @@ app.get('/', (req, res) => {
 
   if (req.accepts('html')) {
     res.send(`
-      <h1>254 Thrift Avenue Backend</h1>
+      <h1>BaleStream Backend</h1>
       <ul>
         <li>Server running on port: ${rootData.port}</li>
         <li>Host: ${rootData.host}</li>
@@ -266,7 +266,7 @@ if (process.env.NODE_ENV !== 'production') {
       
       detect(BASE_PORT).then((port: number) => {
         app.listen(port, () => {
-          console.log(`🚀 254 Thrift Avenue Backend running on port ${port}`);
+          console.log(`🚀 BaleStream Backend running on port ${port}`);
           console.log(`📋 Registered routes include: /api/organizations, /api/users, /api/dashboard`);
         });
       });

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import {
   AppBar,
@@ -36,8 +36,11 @@ import {
     TrendingUp as FXIcon,
     Logout as LogoutIcon,
     Menu as MenuIcon,
+    Storefront as StorefrontIcon,
   } from '@mui/icons-material';
 import { useAuth } from '../../contexts/AuthContext';
+import apiClient from '../../services/apiClient';
+import { AppSettings } from '../../types/appSettings';
 
 const drawerWidth = 240;
 
@@ -46,6 +49,8 @@ const Layout: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = React.useState(false);
+  const [brandName, setBrandName] = useState<string>('BaleStream');
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
 
   const handleDrawerToggle = () => {
     setMobileOpen(!mobileOpen);
@@ -63,6 +68,32 @@ const Layout: React.FC = () => {
       navigate('/login', { replace: true });
     }
   };
+
+  // Fetch brand name and logo from app_settings for user's organization
+  useEffect(() => {
+    const loadAppSettings = async () => {
+      if (!profile) {
+        return;
+      }
+
+      try {
+        const response = await apiClient.get('/api/app-settings');
+        if (response.data?.success && response.data?.data) {
+          if (response.data.data.brand_name) {
+            setBrandName(response.data.data.brand_name);
+          }
+          if (response.data.data.logo_url) {
+            setLogoUrl(response.data.data.logo_url);
+          }
+        }
+      } catch (error) {
+        console.error('Error loading app settings:', error);
+        // Keep defaults if fetch fails
+      }
+    };
+
+    loadAppSettings();
+  }, [profile]);
 
   // Navigation items based on role
   // Organized into sections: Operations, Views, Master Data, Settings
@@ -147,9 +178,29 @@ const Layout: React.FC = () => {
   const drawer = (
     <Box>
       <Toolbar>
-        <Typography variant="h6" noWrap component="div">
-          254 Thrift Avenue
-        </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%' }}>
+          {/* BaleStream Text - Bold and Stylized */}
+          <Typography
+            variant="h5"
+            component="div"
+            sx={{
+              fontWeight: 700,
+              fontStyle: 'bold',
+              letterSpacing: 1,
+              background: 'linear-gradient(45deg, #1976d2 30%, #42a5f5 90%)',
+              WebkitBackgroundClip: 'text',
+              WebkitTextFillColor: 'transparent',
+              backgroundClip: 'text',
+              cursor: 'pointer',
+              '&:hover': {
+                opacity: 0.8,
+              },
+            }}
+            onClick={() => navigate('/dashboard')}
+          >
+            BaleStream
+          </Typography>
+        </Box>
       </Toolbar>
       
       {/* Views Section */}
@@ -210,9 +261,83 @@ const Layout: React.FC = () => {
           >
             <MenuIcon />
           </IconButton>
-          <Typography variant="h6" noWrap component="div" sx={{ flexGrow: 1 }}>
-            254 Thrift Avenue
-          </Typography>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexGrow: 1 }}>
+            {/* Logo Component - White background */}
+            <Box
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                px: 1.5,
+                py: 0.75,
+                bgcolor: 'white',
+                borderRadius: 1,
+                cursor: 'pointer',
+                minWidth: 48,
+                '&:hover': {
+                  bgcolor: 'grey.50',
+                },
+              }}
+              onClick={() => navigate('/dashboard')}
+            >
+              {logoUrl ? (
+                <Box
+                  component="img"
+                  src={logoUrl}
+                  alt={brandName}
+                  sx={{
+                    height: 24,
+                    maxWidth: 120,
+                    objectFit: 'contain',
+                  }}
+                  onError={(e) => {
+                    // If image fails to load, hide it and show icon instead
+                    (e.target as HTMLImageElement).style.display = 'none';
+                    setLogoUrl(null);
+                  }}
+                />
+              ) : (
+                <StorefrontIcon
+                  sx={{
+                    fontSize: 24,
+                    color: 'text.primary',
+                  }}
+                />
+              )}
+            </Box>
+
+            {/* Brand Name Component - Black background */}
+            <Box
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                px: 1.5,
+                py: 0.75,
+                bgcolor: 'black',
+                borderRadius: 1,
+                cursor: 'pointer',
+                '&:hover': {
+                  bgcolor: 'grey.900',
+                },
+              }}
+              onClick={() => navigate('/dashboard')}
+            >
+              <Typography
+                variant="body1"
+                noWrap
+                component="div"
+                sx={{
+                  color: 'white',
+                  fontWeight: 500,
+                  maxWidth: { xs: 150, sm: 250 },
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {brandName}
+              </Typography>
+            </Box>
+          </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
             {profile && (
               <>

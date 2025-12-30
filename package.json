@@ -1,7 +1,7 @@
 {
-  "name": "254-thrift-avenue",
+  "name": "balestream",
   "version": "1.0.0",
-  "description": "254 Thrift Avenue - Business Management System",
+  "description": "BaleStream - Complete CRM for Mitumba Operations",
   "scripts": {
     "setup:env": "node resources/scripts/setup-env.js",
     "dev:web": "npm start --prefix webapp",
@@ -19,14 +19,15 @@
     "npm-run-all": "^4.1.5"
   },
   "keywords": [
-    "254-thrift-avenue",
-    "business-management",
-    "inventory",
+    "balestream",
+    "mitumba",
+    "inventory-management",
+    "crm",
     "react",
     "nodejs",
     "supabase"
   ],
-  "author": "254 Thrift Avenue Team",
+  "author": "BaleStream Team",
   "license": "MIT",
   "dependencies": {
     "axios": "^1.11.0",
