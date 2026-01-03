@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
 import path from 'path';
-import { authenticateUser } from '../middleware/auth';
+import { authenticateUser, blockInactiveOrganizationCRUD } from '../middleware/auth';
 import { addOrganizationFilter } from '../utils/organizationFilter';
 
 //Load environment variables
@@ -125,7 +125,7 @@ router.get('/bales', authenticateUser, async (req: Request, res: Response) => {
 });
 
 //Update bale status
-router.patch('/bales/:id/status', authenticateUser, async (req: Request, res: Response) => {
+router.patch('/bales/:id/status', authenticateUser, blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;

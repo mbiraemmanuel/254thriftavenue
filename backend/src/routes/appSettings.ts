@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
 import path from 'path';
-import { authenticateUser, authorizeRoles } from '../middleware/auth';
+import { authenticateUser, authorizeRoles, blockInactiveOrganizationCRUD } from '../middleware/auth';
 import { addOrganizationFilter, getUserOrganizationId } from '../utils/organizationFilter';
 
 // Load environment variables
@@ -103,7 +103,7 @@ router.get('/', authenticateUser, async (req: Request, res: Response) => {
 });
 
 // Update app settings (admin/manager only)
-router.put('/', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'Super Administrator']), async (req: Request, res: Response) => {
+router.put('/', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'Super Administrator']), blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const userId = req.user!.id;

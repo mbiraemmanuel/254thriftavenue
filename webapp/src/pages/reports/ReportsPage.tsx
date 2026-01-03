@@ -8,18 +8,23 @@ import {
   CardActions,
   Typography,
   Button,
+  Alert,
+  CircularProgress,
 } from '@mui/material';
 import {
   TableChart as TableChartIcon,
   Assessment as AssessmentIcon,
   TrendingUp as TrendingUpIcon,
 } from '@mui/icons-material';
+import { useReportPermissions } from '../../hooks/useReportPermissions';
 
 const ReportsPage: React.FC = () => {
   const navigate = useNavigate();
+  const { canAccessReport, hasAnyReportAccess, loading } = useReportPermissions();
 
-  const reports = [
+  const allReports = [
     {
+      code: 'stock',
       title: 'Stock Report',
       description: 'View inventory by warehouse, category, SKU, and grade',
       icon: <TableChartIcon fontSize="large" />,
@@ -27,6 +32,7 @@ const ReportsPage: React.FC = () => {
       color: 'primary',
     },
     {
+      code: 'sales',
       title: 'Sales Report',
       description: 'Sales by customer and period with filtering options',
       icon: <AssessmentIcon fontSize="large" />,
@@ -34,6 +40,7 @@ const ReportsPage: React.FC = () => {
       color: 'success',
     },
     {
+      code: 'container_profit',
       title: 'Container Profit',
       description: 'Profit analysis for containers (sales vs landed cost)',
       icon: <TrendingUpIcon fontSize="large" />,
@@ -41,6 +48,27 @@ const ReportsPage: React.FC = () => {
       color: 'warning',
     },
   ];
+
+  // Filter reports based on permissions
+  const reports = allReports.filter(report => canAccessReport(report.code));
+
+  if (loading) {
+    return (
+      <Box display="flex" justifyContent="center" alignItems="center" minHeight="400px">
+        <CircularProgress />
+      </Box>
+    );
+  }
+
+  if (!hasAnyReportAccess()) {
+    return (
+      <Box>
+        <Alert severity="error">
+          You do not have permission to access any reports. Please contact your administrator.
+        </Alert>
+      </Box>
+    );
+  }
 
   return (
     <Box>

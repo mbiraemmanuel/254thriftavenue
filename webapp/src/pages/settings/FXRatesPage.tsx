@@ -50,8 +50,15 @@ const FXRatesPage: React.FC = () => {
   const allCurrencies = currencies;
   const nonUsdCurrencies = currencies.filter(c => c.code !== 'USD');
 
+  // Check if user can view (all allowed roles)
+  const canView = profile && ['Administrator', 'Manager', 'Super Administrator', 'Accountant', 'Viewer'].includes(profile.role);
+  // Check if user can create/edit (Manager, Administrator, Super Administrator)
+  const canCreateEdit = profile && ['Administrator', 'Manager', 'Super Administrator'].includes(profile.role);
+  // Check if user can delete (only Administrator and Super Administrator)
+  const canDelete = profile && ['Administrator', 'Super Administrator'].includes(profile.role);
+
   useEffect(() => {
-    if (profile && ['Administrator', 'Manager', 'Super Administrator'].includes(profile.role)) {
+    if (canView) {
       loadRates();
     }
   }, [profile]);
@@ -182,11 +189,11 @@ const FXRatesPage: React.FC = () => {
     return null;
   };
 
-  if (!profile || !['Administrator', 'Manager', 'Super Administrator'].includes(profile.role)) {
+  if (!canView) {
     return (
       <Box>
         <Alert severity="error">
-          You do not have permission to access this page. Admin, Manager, or Super Administrator access required.
+          You do not have permission to access this page. Administrator, Manager, Super Administrator, Accountant, or Viewer access required.
         </Alert>
       </Box>
     );
@@ -219,24 +226,26 @@ const FXRatesPage: React.FC = () => {
             FX Rates Management
           </Typography>
         </Box>
-        <Box display="flex" gap={2}>
-          <Button
-            variant="outlined"
-            startIcon={fetching ? <CircularProgress size={16} /> : <CloudDownloadIcon />}
-            onClick={handleFetchFromAPI}
-            disabled={fetching || nonUsdCurrencies.length === 0}
-          >
-            {fetching ? 'Fetching...' : "Fetch Today's FX Rates"}
-          </Button>
-          <Button
-            variant="contained"
-            startIcon={<AddIcon />}
-            onClick={() => handleOpenDialog()}
-            disabled={nonUsdCurrencies.length === 0}
-          >
-            Add FX Rate
-          </Button>
-        </Box>
+        {canCreateEdit && (
+          <Box display="flex" gap={2}>
+            <Button
+              variant="outlined"
+              startIcon={fetching ? <CircularProgress size={16} /> : <CloudDownloadIcon />}
+              onClick={handleFetchFromAPI}
+              disabled={fetching || nonUsdCurrencies.length === 0}
+            >
+              {fetching ? 'Fetching...' : "Fetch Today's FX Rates"}
+            </Button>
+            <Button
+              variant="contained"
+              startIcon={<AddIcon />}
+              onClick={() => handleOpenDialog()}
+              disabled={nonUsdCurrencies.length === 0}
+            >
+              Add FX Rate
+            </Button>
+          </Box>
+        )}
       </Box>
 
       <Alert severity="info" sx={{ mb: 3 }}>
@@ -313,13 +322,15 @@ const FXRatesPage: React.FC = () => {
                         {rate.updated_at ? new Date(rate.updated_at).toLocaleDateString() : '—'}
                       </TableCell>
                       <TableCell align="center">
-                        <IconButton
-                          size="small"
-                          onClick={() => handleOpenDialog(rate)}
-                          title="Edit FX Rate"
-                        >
-                          <EditIcon />
-                        </IconButton>
+                        {canCreateEdit && (
+                          <IconButton
+                            size="small"
+                            onClick={() => handleOpenDialog(rate)}
+                            title="Edit FX Rate"
+                          >
+                            <EditIcon />
+                          </IconButton>
+                        )}
                       </TableCell>
                     </TableRow>
                   );

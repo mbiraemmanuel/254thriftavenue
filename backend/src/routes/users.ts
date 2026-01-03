@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
 import path from 'path';
-import { authenticateUser } from '../middleware/auth';
+import { authenticateUser, authorizeRoles, blockInactiveOrganizationCRUD } from '../middleware/auth';
 
 // Load environment variables
 const envPath = path.resolve(__dirname, '../../.env');
@@ -223,7 +223,7 @@ router.get('/', authenticateUser, async (req: Request, res: Response) => {
 
 // Update current user's own profile (self-service)
 // IMPORTANT: This route must be defined BEFORE /:id to avoid "me" being treated as a UUID
-router.patch('/me', authenticateUser, async (req: Request, res: Response) => {
+router.patch('/me', authenticateUser, blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const userId = req.user!.id;
@@ -240,6 +240,30 @@ router.patch('/me', authenticateUser, async (req: Request, res: Response) => {
       'preferred_sales_currency',
       'preferred_reporting_currency',
     ];
+
+    // Super Administrators can also update their own organization_id
+    const userRole = req.user?.profile?.role;
+    if (userRole === 'Super Administrator' && updateData.organization_id !== undefined) {
+      allowedFields.push('organization_id');
+      
+      // Validate that the organization exists
+      if (updateData.organization_id) {
+        const { data: org, error: orgError } = await supabase
+          .from('organizations')
+          .select('id')
+          .eq('id', updateData.organization_id)
+          .single();
+        
+        if (orgError || !org) {
+          return res.status(400).json({
+            success: false,
+            error: {
+              message: 'Invalid organization_id',
+            },
+          });
+        }
+      }
+    }
 
     // Filter to only allowed fields
     const filteredData: any = {};
@@ -304,7 +328,7 @@ router.patch('/me', authenticateUser, async (req: Request, res: Response) => {
       .eq('id', userId)
       .select(`
         *,
-        organization:organizations(id, name, code)
+        organization:organizations(id, name, code, is_active)
       `)
       .single();
 
@@ -327,7 +351,7 @@ router.patch('/me', authenticateUser, async (req: Request, res: Response) => {
 
 // Update user profile (admin only, super admin can change organization)
 // IMPORTANT: This route must be defined AFTER /me to avoid "me" being treated as a UUID
-router.patch('/:id', authenticateUser, async (req: Request, res: Response) => {
+router.patch('/:id', authenticateUser, blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const userRole = req.user?.profile?.role;
     // Only administrators and super administrators can update user profiles
@@ -495,15 +519,16 @@ router.patch('/:id', authenticateUser, async (req: Request, res: Response) => {
   }
 });
 
-// Toggle test mode for a user (admin only)
-router.patch('/:id/test-mode', authenticateUser, async (req: Request, res: Response) => {
+// Toggle test mode for a user (admin and super admin only)
+router.patch('/:id/test-mode', authenticateUser, blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
-    // Only admins can toggle test mode
-    if (req.user?.profile?.role !== 'Administrator') {
+    // Only admins and super admins can toggle test mode
+    const userRole = req.user?.profile?.role;
+    if (userRole !== 'Administrator' && userRole !== 'Super Administrator') {
       return res.status(403).json({
         success: false,
         error: {
-          message: 'Only admins can toggle test mode',
+          message: 'Only administrators and super administrators can toggle test mode',
         },
       });
     }

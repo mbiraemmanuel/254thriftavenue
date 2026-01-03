@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
 import path from 'path';
-import { authenticateUser } from '../middleware/auth';
+import { authenticateUser, blockInactiveOrganizationCRUD } from '../middleware/auth';
 
 // Load environment variables
 const envPath = path.resolve(__dirname, '../../.env');
@@ -64,7 +64,7 @@ router.get('/', authenticateUser, async (req: Request, res: Response) => {
 // DEPRECATED: This route is kept for backward compatibility
 // It now creates a company with is_buyer=true
 // Create customer (now creates a company with is_buyer=true)
-router.post('/', authenticateUser, async (req: Request, res: Response) => {
+router.post('/', authenticateUser, blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const userId = req.user!.id;

@@ -16,6 +16,7 @@ import {
   Grid,
   Card,
   CardContent,
+  Alert,
 } from '@mui/material';
 import {
   FileDownload as FileDownloadIcon,
@@ -24,6 +25,7 @@ import {
 import apiClient from '../../services/apiClient';
 import { downloadCSV, downloadExcel } from '../../utils/export';
 import { Company } from '../../types/company';
+import { useReportPermissions } from '../../hooks/useReportPermissions';
 import toast from 'react-hot-toast';
 
 interface SalesReportData {
@@ -48,6 +50,7 @@ interface SalesReportData {
 }
 
 const SalesReportPage: React.FC = () => {
+  const { canAccessReport, loading: permissionsLoading } = useReportPermissions();
   const [data, setData] = useState<SalesReportData | null>(null);
   const [loading, setLoading] = useState(true);
   const [startDate, setStartDate] = useState<string>('');
@@ -56,13 +59,17 @@ const SalesReportPage: React.FC = () => {
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
 
   useEffect(() => {
-    loadCompanies();
-    loadReport();
+    if (!permissionsLoading && canAccessReport('sales')) {
+      loadCompanies();
+      loadReport();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [permissionsLoading, canAccessReport]);
 
   useEffect(() => {
-    loadReport();
+    if (canAccessReport('sales')) {
+      loadReport();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startDate, endDate, selectedCustomerId]);
 
@@ -127,6 +134,24 @@ const SalesReportPage: React.FC = () => {
     downloadExcel(exportData, `sales-report-${new Date().toISOString().split('T')[0]}`);
     toast.success('Excel file exported successfully');
   };
+
+  if (permissionsLoading) {
+    return (
+      <Box display="flex" justifyContent="center" alignItems="center" minHeight="400px">
+        <CircularProgress />
+      </Box>
+    );
+  }
+
+  if (!canAccessReport('sales')) {
+    return (
+      <Box>
+        <Alert severity="error">
+          You do not have permission to access the Sales Report. Please contact your administrator.
+        </Alert>
+      </Box>
+    );
+  }
 
   if (loading && !data) {
     return (

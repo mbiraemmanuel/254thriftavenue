@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
 import path from 'path';
-import { authenticateUser } from '../middleware/auth';
+import { authenticateUser, blockInactiveOrganizationCRUD } from '../middleware/auth';
 import { CreateSalesOrderRequest, AddBaleToOrderRequest, FinalizeOrderRequest } from '../types/sales';
 import { getFXRateForDate, getFXRateIdForDate } from '../utils/fxRateHelper';
 import { convertCurrency, roundCurrency } from '../utils/currency';
@@ -119,7 +119,7 @@ router.get('/orders/:id', authenticateUser, async (req: Request, res: Response) 
 });
 
 // Create new sales order (draft)
-router.post('/orders', authenticateUser, async (req: Request, res: Response) => {
+router.post('/orders', authenticateUser, blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const userId = req.user!.id;
@@ -147,24 +147,30 @@ router.post('/orders', authenticateUser, async (req: Request, res: Response) => 
       });
     }
 
-    // Generate order number
-    let orderNumber: string;
-    const { data: orderNumberData, error: orderNumberError } = await supabase
-      .rpc('generate_order_number');
+    // Generate display number
+    const { data: displayNumberData, error: displayNumberError } = await supabase
+      .rpc('generate_display_number', {
+        entity_type_param: 'SO',
+        organization_id_param: organizationId,
+        is_test_param: isTest,
+        sku_code_param: null,
+      });
 
-    if (orderNumberError || !orderNumberData) {
-      // Fallback if function doesn't exist
-      const datePrefix = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-      const randomSuffix = Math.floor(Math.random() * 10000).toString().padStart(4, '0');
-      orderNumber = `SO-${datePrefix}-${randomSuffix}`;
-    } else {
-      orderNumber = orderNumberData;
+    if (displayNumberError || !displayNumberData) {
+      return res.status(500).json({
+        success: false,
+        error: {
+          message: `Failed to generate display number: ${displayNumberError?.message || 'Unknown error'}`,
+        },
+      });
     }
+
+    const displayNumber = displayNumberData;
 
     const { data, error } = await supabase
       .from('sales_orders')
       .insert({
-        order_number: orderNumber || `SO-${Date.now()}`,
+        display_number: displayNumber,
         company_id: orderData.company_id,
         warehouse_id: orderData.warehouse_id,
         status: 'draft',
@@ -201,7 +207,7 @@ router.post('/orders', authenticateUser, async (req: Request, res: Response) => 
 });
 
 // Scan bale and add to order
-router.post('/scan', authenticateUser, async (req: Request, res: Response) => {
+router.post('/scan', authenticateUser, blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const userId = req.user!.id;
@@ -370,7 +376,7 @@ router.post('/scan', authenticateUser, async (req: Request, res: Response) => {
 });
 
 // Remove line from order
-router.delete('/orders/:id/lines/:lineId', authenticateUser, async (req: Request, res: Response) => {
+router.delete('/orders/:id/lines/:lineId', authenticateUser, blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const userId = req.user!.id;
@@ -448,7 +454,7 @@ router.delete('/orders/:id/lines/:lineId', authenticateUser, async (req: Request
 });
 
 // Update line price
-router.patch('/orders/:id/lines/:lineId', authenticateUser, async (req: Request, res: Response) => {
+router.patch('/orders/:id/lines/:lineId', authenticateUser, blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const userId = req.user!.id;
@@ -541,7 +547,7 @@ router.patch('/orders/:id/lines/:lineId', authenticateUser, async (req: Request,
 });
 
 // Finalize order
-router.post('/orders/:id/finalize', authenticateUser, async (req: Request, res: Response) => {
+router.post('/orders/:id/finalize', authenticateUser, blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const userId = req.user!.id;

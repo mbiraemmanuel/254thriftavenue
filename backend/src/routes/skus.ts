@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
 import path from 'path';
-import { authenticateUser } from '../middleware/auth';
+import { authenticateUser, blockInactiveOrganizationCRUD } from '../middleware/auth';
 import { CreateSKURequest, UpdateSKURequest } from '../types/sku';
 import { addOrganizationFilter, getUserOrganizationId } from '../utils/organizationFilter';
 
@@ -95,7 +95,7 @@ router.get('/:id', authenticateUser, async (req: Request, res: Response) => {
 });
 
 // Create new SKU
-router.post('/', authenticateUser, async (req: Request, res: Response) => {
+router.post('/', authenticateUser, blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const userId = req.user!.id;
@@ -125,10 +125,29 @@ router.post('/', authenticateUser, async (req: Request, res: Response) => {
       });
     }
 
+    // Generate display number (requires sku_code, skus don't have is_test column so pass false)
+    const { data: displayNumberData, error: displayNumberError } = await supabase
+      .rpc('generate_display_number', {
+        entity_type_param: 'SKU',
+        organization_id_param: organizationId,
+        is_test_param: false, // SKUs don't have is_test column
+        sku_code_param: skuData.sku_code,
+      });
+
+    if (displayNumberError || !displayNumberData) {
+      return res.status(500).json({
+        success: false,
+        error: {
+          message: `Failed to generate display number: ${displayNumberError?.message || 'Unknown error'}`,
+        },
+      });
+    }
+
     const { data, error } = await supabase
       .from('skus')
       .insert({
         ...skuData,
+        display_number: displayNumberData,
         organization_id: organizationId,
         created_by: userId,
         updated_by: userId,
@@ -165,7 +184,7 @@ router.post('/', authenticateUser, async (req: Request, res: Response) => {
 });
 
 // Update SKU
-router.patch('/:id', authenticateUser, async (req: Request, res: Response) => {
+router.patch('/:id', authenticateUser, blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const userId = req.user!.id;
@@ -204,7 +223,7 @@ router.patch('/:id', authenticateUser, async (req: Request, res: Response) => {
 });
 
 // Delete SKU
-router.delete('/:id', authenticateUser, async (req: Request, res: Response) => {
+router.delete('/:id', authenticateUser, blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const userRole = req.user?.profile?.role;

@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
 import path from 'path';
-import { authenticateUser, authorizeRoles } from '../middleware/auth';
+import { authenticateUser, authorizeRoles, blockInactiveOrganizationCRUD } from '../middleware/auth';
 import { getFXRateForDate, getFXRateIdForDate } from '../utils/fxRateHelper';
 import { convertCurrency, roundCurrency } from '../utils/currency';
 import { CurrencyCode } from '../types/fx';
@@ -32,34 +32,31 @@ const getSupabaseClient = () => {
 
 const router = Router();
 
-//Generate bill number
-const generateBillNumber = async (supabase: any, isTest: boolean): Promise<string> => {
-  const prefix = isTest ? 'TEST-BILL-' : 'BILL-';
-  const year = new Date().getFullYear();
-  
-  //Get the latest bill number for this year
-  const { data: latestBill } = await supabase
-    .from('bills')
-    .select('bill_number')
-    .eq('is_test', isTest)
-    .like('bill_number', `${prefix}${year}-%`)
-    .order('bill_number', { ascending: false })
-    .limit(1)
-    .single();
+//Generate display number using database function
+const generateDisplayNumber = async (
+  supabase: any,
+  entityType: string,
+  organizationId: string,
+  isTest: boolean,
+  skuCode?: string
+): Promise<string> => {
+  const { data, error } = await supabase.rpc('generate_display_number', {
+    entity_type_param: entityType,
+    organization_id_param: organizationId,
+    is_test_param: isTest,
+    sku_code_param: skuCode || null,
+  });
 
-  let sequence = 1;
-  if (latestBill?.bill_number) {
-    const match = latestBill.bill_number.match(/-(\d+)$/);
-    if (match) {
-      sequence = parseInt(match[1], 10) + 1;
-    }
+  if (error || !data) {
+    throw new Error(`Failed to generate display number: ${error?.message || 'Unknown error'}`);
   }
 
-  return `${prefix}${year}-${sequence.toString().padStart(4, '0')}`;
+  return data;
 };
 
 //Get all bills (with filters)
-router.get('/', authenticateUser, async (req: Request, res: Response) => {
+// View: Managers, Admins, Super Admins, Accountants, Viewers
+router.get('/', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'Accountant', 'Viewer', 'Super Administrator']), async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -107,7 +104,7 @@ router.get('/', authenticateUser, async (req: Request, res: Response) => {
 });
 
 //Get bill by ID
-router.get('/:id', authenticateUser, async (req: Request, res: Response) => {
+router.get('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'Accountant', 'Viewer', 'Super Administrator']), async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -150,7 +147,8 @@ router.get('/:id', authenticateUser, async (req: Request, res: Response) => {
 });
 
 //Create bill
-router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'Accountant']), async (req: Request, res: Response) => {
+// Create: Managers, Admins, Super Admins
+router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'Super Administrator']), blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -184,8 +182,8 @@ router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager', '
       });
     }
 
-    //Generate bill number
-    const billNumber = await generateBillNumber(supabase, isTest);
+    //Generate display number
+    const displayNumber = await generateDisplayNumber(supabase, 'BILL', userOrgId, isTest);
 
     //Get FX rate for issue date
     const fxRate = await getFXRateForDate(issue_date);
@@ -205,7 +203,7 @@ router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager', '
     const { data: bill, error } = await supabase
       .from('bills')
       .insert({
-        bill_number: billNumber,
+        display_number: displayNumber,
         company_id,
         shipment_id,
         issue_date,
@@ -240,7 +238,7 @@ router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager', '
 });
 
 //Update bill
-router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'Accountant']), async (req: Request, res: Response) => {
+router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'Super Administrator']), blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -330,7 +328,7 @@ router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager
 });
 
 //Delete bill
-router.delete('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager']), async (req: Request, res: Response) => {
+router.delete('/:id', authenticateUser, authorizeRoles(['Administrator', 'Super Administrator']), blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;

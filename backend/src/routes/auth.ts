@@ -57,12 +57,25 @@ router.post('/bootstrap', authenticateToken, async (req: Request, res: Response)
         .from('profiles')
         .select(`
           *,
-          organization:organizations(id, name, code)
+          organization:organizations(id, name, code, is_active)
         `)
         .eq('id', userId)
         .single();
 
       if (fetchError) throw fetchError;
+
+      // Check if organization is inactive and user is not Administrator or Super Administrator
+      if (profile.organization && !profile.organization.is_active) {
+        const userRole = profile.role;
+        if (userRole !== 'Administrator' && userRole !== 'Super Administrator') {
+          return res.status(403).json({
+            success: false,
+            error: {
+              message: 'Cannot log into inactive organization. Only Administrators and Super Administrators can access inactive organizations.',
+            },
+          });
+        }
+      }
 
       return res.status(200).json({
         success: true,
@@ -173,7 +186,7 @@ router.get('/profile', authenticateUser, async (req: Request, res: Response) => 
       .from('profiles')
       .select(`
         *,
-        organization:organizations(id, name, code)
+        organization:organizations(id, name, code, is_active)
       `)
       .eq('id', userId)
       .single();

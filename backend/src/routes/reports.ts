@@ -28,9 +28,45 @@ const getSupabaseClient = () => {
 
 const router = Router();
 
+// Helper function to check report access
+const checkReportAccess = async (req: Request, reportCode: string): Promise<boolean> => {
+  const userRole = req.user?.profile?.role;
+  
+  // Super Administrators and Administrators always have access
+  if (userRole === 'Super Administrator' || userRole === 'Administrator') {
+    return true;
+  }
+
+  const supabase = getSupabaseClient();
+  const userOrgId = req.user?.profile?.organization_id;
+
+  if (!userOrgId) {
+    return false;
+  }
+
+  const { data: permission } = await supabase
+    .from('report_permissions')
+    .select('can_access')
+    .eq('organization_id', userOrgId)
+    .eq('report_code', reportCode)
+    .eq('role', userRole)
+    .single();
+
+  return permission?.can_access || false;
+};
+
 // Stock Report - by warehouse, category, SKU, grade
 router.get('/stock', authenticateUser, async (req: Request, res: Response) => {
   try {
+    // Check if user has access to stock report
+    const hasAccess = await checkReportAccess(req, 'stock');
+    if (!hasAccess) {
+      return res.status(403).json({
+        success: false,
+        error: { message: 'You do not have permission to access the Stock Report' },
+      });
+    }
+
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
 
@@ -130,6 +166,15 @@ router.get('/stock', authenticateUser, async (req: Request, res: Response) => {
 // Container Profit Report
 router.get('/container-profit/:containerId', authenticateUser, async (req: Request, res: Response) => {
   try {
+    // Check if user has access to container profit report
+    const hasAccess = await checkReportAccess(req, 'container_profit');
+    if (!hasAccess) {
+      return res.status(403).json({
+        success: false,
+        error: { message: 'You do not have permission to access the Container Profit Report' },
+      });
+    }
+
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
     const { containerId } = req.params;
@@ -210,6 +255,15 @@ router.get('/container-profit/:containerId', authenticateUser, async (req: Reque
 // Sales Report by Customer / Period
 router.get('/sales', authenticateUser, async (req: Request, res: Response) => {
   try {
+    // Check if user has access to sales report
+    const hasAccess = await checkReportAccess(req, 'sales');
+    if (!hasAccess) {
+      return res.status(403).json({
+        success: false,
+        error: { message: 'You do not have permission to access the Sales Report' },
+      });
+    }
+
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
     const { startDate, endDate, customerId } = req.query;
@@ -290,7 +344,7 @@ router.get('/sales', authenticateUser, async (req: Request, res: Response) => {
       entry.orders.push(order);
     });
 
-    const customerData = Array.from(customerMap.values()).sort((a, b) => 
+    const customerData = Array.from(companyMap.values()).sort((a, b) => 
       b.total_sales - a.total_sales
     );
 

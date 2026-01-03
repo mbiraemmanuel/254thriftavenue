@@ -12,6 +12,7 @@ import {
   TableRow,
   CircularProgress,
   Chip,
+  Alert,
 } from '@mui/material';
 import {
   FileDownload as FileDownloadIcon,
@@ -19,6 +20,7 @@ import {
 } from '@mui/icons-material';
 import apiClient from '../../services/apiClient';
 import { downloadCSV, downloadExcel } from '../../utils/export';
+import { useReportPermissions } from '../../hooks/useReportPermissions';
 import toast from 'react-hot-toast';
 
 interface StockReportRow {
@@ -34,12 +36,15 @@ interface StockReportRow {
 }
 
 const StockReportPage: React.FC = () => {
+  const { canAccessReport, loading: permissionsLoading } = useReportPermissions();
   const [data, setData] = useState<StockReportRow[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    loadReport();
-  }, []);
+    if (!permissionsLoading && canAccessReport('stock')) {
+      loadReport();
+    }
+  }, [permissionsLoading, canAccessReport]);
 
   const loadReport = async () => {
     try {
@@ -83,6 +88,24 @@ const StockReportPage: React.FC = () => {
   };
 
   const totalBales = data.reduce((sum, row) => sum + row.count, 0);
+
+  if (permissionsLoading) {
+    return (
+      <Box display="flex" justifyContent="center" alignItems="center" minHeight="400px">
+        <CircularProgress />
+      </Box>
+    );
+  }
+
+  if (!canAccessReport('stock')) {
+    return (
+      <Box>
+        <Alert severity="error">
+          You do not have permission to access the Stock Report. Please contact your administrator.
+        </Alert>
+      </Box>
+    );
+  }
 
   if (loading) {
     return (

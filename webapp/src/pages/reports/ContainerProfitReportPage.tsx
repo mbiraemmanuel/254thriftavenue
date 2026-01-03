@@ -14,6 +14,7 @@ import {
   MenuItem,
   FormControl,
   InputLabel,
+  Alert,
 } from '@mui/material';
 import {
   FileDownload as FileDownloadIcon,
@@ -23,6 +24,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import apiClient from '../../services/apiClient';
 import { downloadCSV, downloadExcel } from '../../utils/export';
+import { useReportPermissions } from '../../hooks/useReportPermissions';
 import toast from 'react-hot-toast';
 
 interface ContainerProfitData {
@@ -38,18 +40,21 @@ interface ContainerProfitData {
 const ContainerProfitReportPage: React.FC = () => {
   const { containerId } = useParams<{ containerId?: string }>();
   const navigate = useNavigate();
+  const { canAccessReport, loading: permissionsLoading } = useReportPermissions();
   const [containerIdInput, setContainerIdInput] = useState<string>(containerId || '');
   const [data, setData] = useState<ContainerProfitData | null>(null);
   const [loading, setLoading] = useState(false);
   const [containers, setContainers] = useState<any[]>([]);
 
   useEffect(() => {
-    loadContainers();
-    if (containerId) {
-      loadReport(containerId);
+    if (!permissionsLoading && canAccessReport('container_profit')) {
+      loadContainers();
+      if (containerId) {
+        loadReport(containerId);
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [containerId]);
+  }, [containerId, permissionsLoading, canAccessReport]);
 
   const loadContainers = async () => {
     try {
@@ -111,6 +116,24 @@ const ContainerProfitReportPage: React.FC = () => {
     downloadExcel(exportData, `container-profit-${data.container_code}-${new Date().toISOString().split('T')[0]}`);
     toast.success('Excel file exported successfully');
   };
+
+  if (permissionsLoading) {
+    return (
+      <Box display="flex" justifyContent="center" alignItems="center" minHeight="400px">
+        <CircularProgress />
+      </Box>
+    );
+  }
+
+  if (!canAccessReport('container_profit')) {
+    return (
+      <Box>
+        <Alert severity="error">
+          You do not have permission to access the Container Profit Report. Please contact your administrator.
+        </Alert>
+      </Box>
+    );
+  }
 
   return (
     <Box>

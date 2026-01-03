@@ -598,7 +598,8 @@ router.post('/fetch-from-api', authenticateUser, authorizeRoles(['Administrator'
 });
 
 // Delete FX rate for a specific date (deletes all currency rates for that date)
-router.delete('/:date', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'Super Administrator']), async (req: Request, res: Response) => {
+// Only Administrator and Super Administrator can delete
+router.delete('/:date', authenticateUser, authorizeRoles(['Administrator', 'Super Administrator']), async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const { date } = req.params;

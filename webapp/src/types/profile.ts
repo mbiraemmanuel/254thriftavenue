@@ -17,6 +17,7 @@ export interface Profile {
     id: string;
     name: string;
     code: string;
+    is_active?: boolean;
   } | null;
   default_warehouse_id: string | null;
   preferred_supply_currency: CurrencyCode;

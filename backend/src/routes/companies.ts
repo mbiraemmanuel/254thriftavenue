@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
 import path from 'path';
-import { authenticateUser, authorizeRoles } from '../middleware/auth';
+import { authenticateUser, authorizeRoles, blockInactiveOrganizationCRUD } from '../middleware/auth';
 import { addOrganizationFilter, getUserOrganizationId } from '../utils/organizationFilter';
 
 //Load environment variables
@@ -143,7 +143,7 @@ router.get('/:id', authenticateUser, async (req: Request, res: Response) => {
 });
 
 //Create company
-router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager']), async (req: Request, res: Response) => {
+router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager']), blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -184,9 +184,26 @@ router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager']),
       });
     }
 
+    // Generate display number
+    const { data: displayNumberData, error: displayNumberError } = await supabase
+      .rpc('generate_display_number', {
+        entity_type_param: 'COMP',
+        organization_id_param: organizationId,
+        is_test_param: isTest,
+        sku_code_param: null,
+      });
+
+    if (displayNumberError || !displayNumberData) {
+      return res.status(500).json({
+        success: false,
+        error: `Failed to generate display number: ${displayNumberError?.message || 'Unknown error'}`,
+      });
+    }
+
     const { data: company, error } = await supabase
       .from('companies')
       .insert({
+        display_number: displayNumberData,
         name,
         is_supplier,
         is_buyer,
@@ -226,7 +243,7 @@ router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager']),
 });
 
 //Update company
-router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager']), async (req: Request, res: Response) => {
+router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager']), blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -298,7 +315,7 @@ router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager
 });
 
 //Delete company
-router.delete('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager']), async (req: Request, res: Response) => {
+router.delete('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager']), blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -382,7 +399,7 @@ router.get('/:id/contacts', authenticateUser, async (req: Request, res: Response
 });
 
 //Add contact to company
-router.post('/:id/contacts', authenticateUser, authorizeRoles(['Administrator', 'Manager']), async (req: Request, res: Response) => {
+router.post('/:id/contacts', authenticateUser, authorizeRoles(['Administrator', 'Manager']), blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -480,7 +497,7 @@ router.post('/:id/contacts', authenticateUser, authorizeRoles(['Administrator', 
 });
 
 //Update contact
-router.patch('/:id/contacts/:contactId', authenticateUser, authorizeRoles(['Administrator', 'Manager']), async (req: Request, res: Response) => {
+router.patch('/:id/contacts/:contactId', authenticateUser, authorizeRoles(['Administrator', 'Manager']), blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -557,7 +574,7 @@ router.patch('/:id/contacts/:contactId', authenticateUser, authorizeRoles(['Admi
 });
 
 //Delete contact
-router.delete('/:id/contacts/:contactId', authenticateUser, authorizeRoles(['Administrator', 'Manager']), async (req: Request, res: Response) => {
+router.delete('/:id/contacts/:contactId', authenticateUser, authorizeRoles(['Administrator', 'Manager']), blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;

@@ -55,7 +55,7 @@ interface UserWithEmail extends User {
 }
 
 const UsersPage: React.FC = () => {
-  const { profile } = useAuth();
+  const { profile, updateProfile } = useAuth();
   const { currencies, loading: currenciesLoading } = useCurrencies();
   const [users, setUsers] = useState<UserWithEmail[]>([]);
   const [loading, setLoading] = useState(true);
@@ -85,7 +85,8 @@ const UsersPage: React.FC = () => {
       loadWarehouses();
       loadOrganizations();
     }
-  }, [profile]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile?.id, profile?.role, profile?.organization_id]);
 
   const loadUsers = async () => {
     try {
@@ -146,6 +147,11 @@ const UsersPage: React.FC = () => {
             ? { ...u, test_mode_enabled: !currentValue }
             : u
         ));
+        
+        // If the user being toggled is the current logged-in user, update profile locally to update the chip
+        if (profile?.id === userId && updateProfile) {
+          updateProfile({ test_mode_enabled: !currentValue });
+        }
       }
     } catch (error: any) {
       console.error('Error toggling test mode:', error);
@@ -406,6 +412,7 @@ const UsersPage: React.FC = () => {
                 <TableCell><strong>Email</strong></TableCell>
                 <TableCell><strong>Role</strong></TableCell>
                 <TableCell><strong>Organization</strong></TableCell>
+                <TableCell><strong>Default Warehouse</strong></TableCell>
                 <TableCell><strong>Test Mode</strong></TableCell>
                 <TableCell><strong>Supply Currency</strong></TableCell>
                 <TableCell><strong>Sales Currency</strong></TableCell>
@@ -416,7 +423,7 @@ const UsersPage: React.FC = () => {
             <TableBody>
               {users.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={9} align="center">
+                  <TableCell colSpan={10} align="center">
                     <Typography variant="body2" color="text.secondary">
                       No users found
                     </Typography>
@@ -425,42 +432,92 @@ const UsersPage: React.FC = () => {
               ) : (
                 users.map((user) => (
                   <TableRow key={user.id}>
-                    <TableCell>
+                    <TableCell
+                      sx={{
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        maxWidth: 200,
+                      }}
+                    >
                       <Box display="flex" alignItems="center" gap={1}>
                         {user.role === 'Administrator' || user.role === 'Super Administrator' ? (
                           <AdminIcon fontSize="small" color="error" />
                         ) : (
                           <PersonIcon fontSize="small" />
                         )}
-                        <Typography variant="body2">
+                        <Typography variant="body2" noWrap>
                           {getUserDisplayName(user)}
                         </Typography>
                       </Box>
                     </TableCell>
-                    <TableCell>
-                      <Typography variant="body2">
+                    <TableCell
+                      sx={{
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        maxWidth: 250,
+                      }}
+                    >
+                      <Typography variant="body2" noWrap>
                         {user.email || 'N/A'}
                       </Typography>
                     </TableCell>
-                    <TableCell>
+                    <TableCell
+                      sx={{
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
                       <Chip
                         label={user.role}
                         color={getRoleColor(user.role)}
                         size="small"
                       />
                     </TableCell>
-                    <TableCell>
-                      <Typography variant="body2">
+                    <TableCell
+                      sx={{
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        maxWidth: 200,
+                      }}
+                    >
+                      <Typography variant="body2" noWrap>
                         {(user as any).organization?.name || user.organization_id || 'N/A'}
                       </Typography>
                     </TableCell>
+                    <TableCell
+                      sx={{
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        maxWidth: 200,
+                      }}
+                    >
+                      <Typography variant="body2" noWrap>
+                        {user.default_warehouse_id
+                          ? warehouses.find((w) => w.id === user.default_warehouse_id)?.name || 'N/A'
+                          : 'N/A'}
+                      </Typography>
+                    </TableCell>
                     <TableCell>
-                      <Tooltip title={user.test_mode_enabled ? 'Test Mode Enabled' : 'Test Mode Disabled'}>
-                        <Switch
-                          checked={user.test_mode_enabled}
-                          onChange={() => handleToggleTestMode(user.id, user.test_mode_enabled)}
-                          color="warning"
-                        />
+                      <Tooltip
+                        title={
+                          profile?.role === 'Administrator' || profile?.role === 'Super Administrator'
+                            ? user.test_mode_enabled
+                              ? 'Test Mode Enabled - Click to disable'
+                              : 'Test Mode Disabled - Click to enable'
+                            : 'Only administrators and super administrators can toggle test mode'
+                        }
+                      >
+                        <span>
+                          <Switch
+                            checked={user.test_mode_enabled}
+                            onChange={() => handleToggleTestMode(user.id, user.test_mode_enabled)}
+                            disabled={profile?.role !== 'Administrator' && profile?.role !== 'Super Administrator'}
+                            color="warning"
+                          />
+                        </span>
                       </Tooltip>
                     </TableCell>
                     <TableCell>{user.preferred_supply_currency}</TableCell>

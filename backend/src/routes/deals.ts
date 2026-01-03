@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
 import path from 'path';
-import { authenticateUser, authorizeRoles } from '../middleware/auth';
+import { authenticateUser, authorizeRoles, blockInactiveOrganizationCRUD } from '../middleware/auth';
 import { getFXRateForDate, getFXRateIdForDate } from '../utils/fxRateHelper';
 import { convertCurrency, roundCurrency } from '../utils/currency';
 import { CurrencyCode } from '../types/fx';
@@ -32,30 +32,26 @@ const getSupabaseClient = () => {
 
 const router = Router();
 
-//Generate deal number
-const generateDealNumber = async (supabase: any, isTest: boolean): Promise<string> => {
-  const prefix = isTest ? 'TEST-DL-' : 'DL-';
-  const year = new Date().getFullYear();
-  
-  //Get the latest deal number for this year
-  const { data: latestDeal } = await supabase
-    .from('deals')
-    .select('deal_number')
-    .eq('is_test', isTest)
-    .like('deal_number', `${prefix}${year}-%`)
-    .order('deal_number', { ascending: false })
-    .limit(1)
-    .single();
+//Generate display number using database function
+const generateDisplayNumber = async (
+  supabase: any,
+  entityType: string,
+  organizationId: string,
+  isTest: boolean,
+  skuCode?: string
+): Promise<string> => {
+  const { data, error } = await supabase.rpc('generate_display_number', {
+    entity_type_param: entityType,
+    organization_id_param: organizationId,
+    is_test_param: isTest,
+    sku_code_param: skuCode || null,
+  });
 
-  let sequence = 1;
-  if (latestDeal?.deal_number) {
-    const match = latestDeal.deal_number.match(/-(\d+)$/);
-    if (match) {
-      sequence = parseInt(match[1], 10) + 1;
-    }
+  if (error || !data) {
+    throw new Error(`Failed to generate display number: ${error?.message || 'Unknown error'}`);
   }
 
-  return `${prefix}${year}-${sequence.toString().padStart(4, '0')}`;
+  return data;
 };
 
 //Get all deals (with filters)
@@ -173,7 +169,7 @@ router.get('/:id', authenticateUser, async (req: Request, res: Response) => {
 });
 
 //Create deal
-router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager']), async (req: Request, res: Response) => {
+router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager']), blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -210,8 +206,8 @@ router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager']),
       });
     }
 
-    //Generate deal number
-    const dealNumber = await generateDealNumber(supabase, isTest);
+    //Generate display number
+    const displayNumber = await generateDisplayNumber(supabase, 'DEAL', userOrgId, isTest);
 
     //Get FX rate for today or specified date
     const rateDate = close_date ? new Date(close_date) : new Date();
@@ -232,7 +228,7 @@ router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager']),
     const { data: deal, error } = await supabase
       .from('deals')
       .insert({
-        deal_number: dealNumber,
+        display_number: displayNumber,
         title,
         company_id,
         deal_type,
@@ -270,7 +266,7 @@ router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager']),
 });
 
 //Update deal
-router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager']), async (req: Request, res: Response) => {
+router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager']), blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -364,7 +360,7 @@ router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager
 });
 
 //Delete deal
-router.delete('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager']), async (req: Request, res: Response) => {
+router.delete('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager']), blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -413,7 +409,7 @@ router.delete('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manage
 });
 
 //Add deal line
-router.post('/:id/lines', authenticateUser, authorizeRoles(['Administrator', 'Manager']), async (req: Request, res: Response) => {
+router.post('/:id/lines', authenticateUser, authorizeRoles(['Administrator', 'Manager']), blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -523,7 +519,7 @@ router.post('/:id/lines', authenticateUser, authorizeRoles(['Administrator', 'Ma
 });
 
 //Update deal line
-router.patch('/:id/lines/:lineId', authenticateUser, authorizeRoles(['Administrator', 'Manager']), async (req: Request, res: Response) => {
+router.patch('/:id/lines/:lineId', authenticateUser, authorizeRoles(['Administrator', 'Manager']), blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -624,7 +620,7 @@ router.patch('/:id/lines/:lineId', authenticateUser, authorizeRoles(['Administra
 });
 
 //Delete deal line
-router.delete('/:id/lines/:lineId', authenticateUser, authorizeRoles(['Administrator', 'Manager']), async (req: Request, res: Response) => {
+router.delete('/:id/lines/:lineId', authenticateUser, authorizeRoles(['Administrator', 'Manager']), blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;

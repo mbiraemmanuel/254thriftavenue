@@ -14,9 +14,11 @@ import {
   ListItemIcon,
   ListItemText,
   IconButton,
-  Alert,
   Tooltip,
   Divider,
+  Select,
+  MenuItem,
+  FormControl,
 } from '@mui/material';
 import {
     Dashboard as DashboardIcon,
@@ -25,11 +27,12 @@ import {
     LocalShipping as ShipmentsIcon,
     Inventory as InventoryIcon,
     Receipt as BillsIcon,
+    Description as InvoiceIcon,
     Category as SKUsIcon,
-    Storage as ContainersIcon,
+    DirectionsBoat as ContainersIcon,
     Warehouse as WarehouseIcon,
-    QrCodeScanner as ReceivingIcon,
-    QrCodeScanner as BarcodeIcon,
+    DocumentScanner as ReceivingIcon,
+    Label as BarcodeIcon,
     PointOfSale as SalesIcon,
     Assessment as ReportsIcon,
     Settings as SettingsIcon,
@@ -39,18 +42,23 @@ import {
     Storefront as StorefrontIcon,
   } from '@mui/icons-material';
 import { useAuth } from '../../contexts/AuthContext';
+import { useReportPermissions } from '../../hooks/useReportPermissions';
 import apiClient from '../../services/apiClient';
 import { AppSettings } from '../../types/appSettings';
+import { Organization } from '../../types/organization';
 
 const drawerWidth = 240;
 
 const Layout: React.FC = () => {
   const { profile, user, signOut } = useAuth();
+  const { hasAnyReportAccess } = useReportPermissions();
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const [brandName, setBrandName] = useState<string>('BaleStream');
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  const [organizations, setOrganizations] = useState<Organization[]>([]);
+  const [switchingOrg, setSwitchingOrg] = useState(false);
 
   const handleDrawerToggle = () => {
     setMobileOpen(!mobileOpen);
@@ -68,6 +76,26 @@ const Layout: React.FC = () => {
       navigate('/login', { replace: true });
     }
   };
+
+  // Fetch organizations for Super Administrators
+  useEffect(() => {
+    const loadOrganizations = async () => {
+      if (!profile || profile.role !== 'Super Administrator') {
+        return;
+      }
+
+      try {
+        const response = await apiClient.get('/api/organizations');
+        if (response.data?.success && response.data?.data) {
+          setOrganizations(response.data.data);
+        }
+      } catch (error) {
+        console.error('Error loading organizations:', error);
+      }
+    };
+
+    loadOrganizations();
+  }, [profile]);
 
   // Fetch brand name and logo from app_settings for user's organization
   useEffect(() => {
@@ -95,6 +123,38 @@ const Layout: React.FC = () => {
     loadAppSettings();
   }, [profile]);
 
+  // Handle organization switching for Super Administrators
+  const handleOrganizationSwitch = async (newOrgId: string) => {
+    if (!profile || profile.role !== 'Super Administrator' || switchingOrg) {
+      return;
+    }
+
+    if (newOrgId === profile.organization_id) {
+      return; // No change needed
+    }
+
+    setSwitchingOrg(true);
+    try {
+      // Update user's organization_id
+      const response = await apiClient.patch('/api/users/me', {
+        organization_id: newOrgId,
+      });
+
+      if (response.data?.success) {
+        // Refresh the page to reload all data with the new organization context
+        window.location.reload();
+      } else {
+        console.error('Failed to switch organization:', response.data?.error);
+        alert('Failed to switch organization. Please try again.');
+      }
+    } catch (error: any) {
+      console.error('Error switching organization:', error);
+      alert(error.response?.data?.error?.message || 'Failed to switch organization. Please try again.');
+    } finally {
+      setSwitchingOrg(false);
+    }
+  };
+
   // Navigation items based on role
   // Organized into sections: Operations, Views, Master Data, Settings
   const getNavItems = () => {
@@ -107,19 +167,21 @@ const Layout: React.FC = () => {
       { text: 'Deals', path: '/deals', icon: <DealsIcon />, roles: ['Administrator', 'Manager', 'Accountant', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'operations' },
       { text: 'Shipments', path: '/shipments', icon: <ShipmentsIcon />, roles: ['Administrator', 'Manager', 'Warehouse Staff', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'operations' },
       { text: 'Bills', path: '/bills', icon: <BillsIcon />, roles: ['Administrator', 'Manager', 'Accountant', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'operations' },
+      { text: 'Invoices', path: '/invoices', icon: <InvoiceIcon />, roles: ['Administrator', 'Manager', 'Accountant', 'Viewer', 'Warehouse Staff', 'Super Administrator'], isPlaceholder: false, section: 'operations' },
       
       // Views
       { text: 'Dashboard', path: '/dashboard', icon: <DashboardIcon />, roles: ['Administrator', 'Manager', 'Warehouse Staff', 'Accountant', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'views' },
       { text: 'Inventory', path: '/inventory', icon: <InventoryIcon />, roles: ['Administrator', 'Manager', 'Warehouse Staff', 'Accountant', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'views' },
-      { text: 'Reports', path: '/reports', icon: <ReportsIcon />, roles: ['Administrator', 'Manager', 'Accountant', 'Super Administrator'], isPlaceholder: false, section: 'views' },
+      { text: 'Reports', path: '/reports', icon: <ReportsIcon />, roles: ['Administrator', 'Manager', 'Warehouse Staff', 'Accountant', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'views' },
       
       // Master Data
       { text: 'SKUs', path: '/skus', icon: <SKUsIcon />, roles: ['Administrator', 'Manager', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'masterData' },
+      { text: 'FX Rates', path: '/settings/fx-rates', icon: <FXIcon />, roles: ['Administrator', 'Manager', 'Super Administrator', 'Accountant', 'Viewer'], isPlaceholder: false, section: 'masterData' },
       { text: 'Warehouses', path: '/warehouses', icon: <WarehouseIcon />, roles: ['Administrator', 'Manager', 'Super Administrator'], isPlaceholder: false, section: 'masterData' },
       { text: 'Companies', path: '/companies', icon: <BusinessIcon />, roles: ['Administrator', 'Manager', 'Accountant', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'masterData' },
       
       // Settings
-      { text: 'FX Rates', path: '/settings/fx-rates', icon: <FXIcon />, roles: ['Administrator', 'Manager', 'Super Administrator'], isPlaceholder: false, section: 'settings' },
+      { text: 'Reports Access', path: '/settings/reports-access', icon: <ReportsIcon />, roles: ['Administrator', 'Manager', 'Super Administrator'], isPlaceholder: false, section: 'settings' },
       { text: 'Personal Settings', path: '/settings/account', icon: <SettingsIcon />, roles: ['Administrator', 'Manager', 'Warehouse Staff', 'Accountant', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'settings' },
       { text: 'Manage Users', path: '/settings/users', icon: <SettingsIcon />, roles: ['Administrator', 'Super Administrator'], isPlaceholder: false, section: 'settings' },
       { text: 'System Settings', path: '/settings/system', icon: <SettingsIcon />, roles: ['Administrator', 'Manager', 'Super Administrator'], isPlaceholder: false, section: 'settings' },
@@ -136,7 +198,20 @@ const Layout: React.FC = () => {
       return baseItems;
     }
 
-    return baseItems.filter(item => item.roles.includes(profile.role));
+    // Filter by role and report permissions
+    return baseItems.filter(item => {
+      // For Reports menu item, check database permissions only (ignore role array)
+      if (item.path === '/reports') {
+        return hasAnyReportAccess();
+      }
+      
+      // For all other items, check role-based access
+      if (!item.roles.includes(profile.role)) {
+        return false;
+      }
+      
+      return true;
+    });
   };
 
   const navItems = getNavItems();
@@ -251,7 +326,7 @@ const Layout: React.FC = () => {
           ml: { sm: `${drawerWidth}px` },
         }}
       >
-        <Toolbar>
+        <Toolbar sx={{ position: 'relative' }}>
           <IconButton
             color="inherit"
             aria-label="open drawer"
@@ -307,37 +382,188 @@ const Layout: React.FC = () => {
             </Box>
 
             {/* Brand Name Component - Black background */}
+            {profile?.role === 'Super Administrator' ? (
+              /* Organization Switcher Dropdown for Super Administrators */
+              <FormControl
+                sx={{
+                  minWidth: { xs: 150, sm: 250 },
+                  bgcolor: 'black',
+                  borderRadius: 1,
+                  '& .MuiOutlinedInput-notchedOutline': {
+                    borderColor: 'rgba(255, 255, 255, 0.23)',
+                  },
+                  '&:hover .MuiOutlinedInput-notchedOutline': {
+                    borderColor: 'rgba(255, 255, 255, 0.5)',
+                  },
+                  '& .Mui-focused .MuiOutlinedInput-notchedOutline': {
+                    borderColor: 'white',
+                  },
+                }}
+                size="small"
+              >
+                <Select
+                  value={profile?.organization_id || ''}
+                  onChange={(e) => handleOrganizationSwitch(e.target.value)}
+                  disabled={switchingOrg}
+                  renderValue={(selected) => {
+                    const selectedOrg = organizations.find((org) => org.id === selected);
+                    if (!selectedOrg) return brandName;
+                    const orgBrandName = selectedOrg.brand_name || selectedOrg.name;
+                    return (
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                        <Typography
+                          variant="body1"
+                          noWrap
+                          component="span"
+                          sx={{
+                            color: 'white',
+                            fontWeight: 500,
+                            maxWidth: { xs: 120, sm: 200 },
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {orgBrandName}
+                        </Typography>
+                        {!selectedOrg.is_active && (
+                          <Typography
+                            component="span"
+                            sx={{
+                              color: 'warning.main',
+                              fontWeight: 600,
+                              fontSize: '1.25rem',
+                              flexShrink: 0,
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            (INACTIVE)
+                          </Typography>
+                        )}
+                      </Box>
+                    );
+                  }}
+                  sx={{
+                    color: 'white',
+                    fontWeight: 500,
+                    '& .MuiSelect-icon': {
+                      color: 'white',
+                    },
+                    '& .MuiSelect-select': {
+                      py: 0.75,
+                      px: 1.5,
+                    },
+                  }}
+                  MenuProps={{
+                    PaperProps: {
+                      sx: {
+                        bgcolor: 'background.paper',
+                        mt: 0.5,
+                      },
+                    },
+                  }}
+                >
+                  {organizations.length === 0 ? (
+                    <MenuItem value="" disabled>
+                      <Typography variant="body2" color="text.secondary">
+                        Loading organizations...
+                      </Typography>
+                    </MenuItem>
+                  ) : (
+                    organizations.map((org) => {
+                      const orgBrandName = org.brand_name || org.name;
+                      return (
+                        <MenuItem key={org.id} value={org.id}>
+                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                            <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                              {orgBrandName}
+                            </Typography>
+                            {!org.is_active && (
+                              <Typography
+                                component="span"
+                                sx={{
+                                  color: 'warning.main',
+                                  fontWeight: 600,
+                                  fontSize: '0.75rem',
+                                }}
+                              >
+                                (INACTIVE)
+                              </Typography>
+                            )}
+                          </Box>
+                        </MenuItem>
+                      );
+                    })
+                  )}
+                </Select>
+              </FormControl>
+            ) : (
+              /* Regular Brand Name Display for Non-Super Administrators */
+              <Box
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  px: 1.5,
+                  py: 0.75,
+                  bgcolor: 'black',
+                  borderRadius: 1,
+                  cursor: 'pointer',
+                  '&:hover': {
+                    bgcolor: 'grey.900',
+                  },
+                }}
+                onClick={() => navigate('/dashboard')}
+              >
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }}>
+                  <Typography
+                    variant="body1"
+                    noWrap
+                    component="span"
+                    sx={{
+                      color: 'white',
+                      fontWeight: 500,
+                      maxWidth: { xs: 120, sm: 200 },
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    {brandName}
+                  </Typography>
+                  {profile?.organization && !profile.organization.is_active && (
+                    <Typography
+                      component="span"
+                      sx={{
+                        color: 'warning.main',
+                        fontWeight: 600,
+                        fontSize: '1.25rem',
+                        flexShrink: 0,
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      (INACTIVE)
+                    </Typography>
+                  )}
+                </Box>
+              </Box>
+            )}
+          </Box>
+          {/* TEST MODE Chip - Centered */}
+          {profile?.test_mode_enabled && (
             <Box
               sx={{
+                position: 'absolute',
+                left: '45%',
+                transform: 'translateX(-50%)',
                 display: 'flex',
                 alignItems: 'center',
-                px: 1.5,
-                py: 0.75,
-                bgcolor: 'black',
-                borderRadius: 1,
-                cursor: 'pointer',
-                '&:hover': {
-                  bgcolor: 'grey.900',
-                },
               }}
-              onClick={() => navigate('/dashboard')}
             >
-              <Typography
-                variant="body1"
-                noWrap
-                component="div"
-                sx={{
-                  color: 'white',
-                  fontWeight: 500,
-                  maxWidth: { xs: 150, sm: 250 },
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }}
-              >
-                {brandName}
-              </Typography>
+              <Chip
+                label="<< TEST MODE >>"
+                size="medium"
+                color="warning"
+              />
             </Box>
-          </Box>
+          )}
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
             {profile && (
               <>
@@ -346,13 +572,6 @@ const Layout: React.FC = () => {
                   size="small"
                   color="secondary"
                 />
-                {profile.test_mode_enabled && (
-                  <Chip
-                    label="TEST MODE"
-                    size="small"
-                    color="warning"
-                  />
-                )}
                 <Typography 
                   variant="body2" 
                   sx={{ 
@@ -430,12 +649,7 @@ const Layout: React.FC = () => {
         }}
       >
         <Toolbar />
-        {profile?.test_mode_enabled && (
-          <Alert severity="warning" sx={{ mb: 2 }}>
-            <strong>Test Mode Enabled:</strong> You are viewing and creating test data only.
-          </Alert>
-        )}
-        <Container maxWidth="lg">
+        <Container maxWidth="xl">
           <Outlet />
         </Container>
       </Box>

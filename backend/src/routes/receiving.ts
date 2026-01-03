@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
 import path from 'path';
-import { authenticateUser } from '../middleware/auth';
+import { authenticateUser, blockInactiveOrganizationCRUD } from '../middleware/auth';
 import { addOrganizationFilter, getUserOrganizationId } from '../utils/organizationFilter';
 
 // Load environment variables
@@ -117,7 +117,7 @@ router.get('/container/:id', authenticateUser, async (req: Request, res: Respons
 });
 
 // Scan and receive a bale
-router.post('/scan', authenticateUser, async (req: Request, res: Response) => {
+router.post('/scan', authenticateUser, blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const userId = req.user!.id;

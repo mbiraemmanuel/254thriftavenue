@@ -17,12 +17,14 @@ import {
 import { Save as SaveIcon } from '@mui/icons-material';
 import apiClient from '../../services/apiClient';
 import { useAuth } from '../../contexts/AuthContext';
+import { useAppSettings } from '../../contexts/AppSettingsContext';
 import { AppSettings, UpdateAppSettingsRequest } from '../../types/appSettings';
 import { useCurrencies } from '../../hooks/useCurrencies';
 import toast from 'react-hot-toast';
 
 const SystemSettingsPage: React.FC = () => {
   const { profile } = useAuth();
+  const { reloadSettings, updateSettings } = useAppSettings();
   const { currencies, loading: currenciesLoading } = useCurrencies();
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [loading, setLoading] = useState(true);
@@ -76,7 +78,20 @@ const SystemSettingsPage: React.FC = () => {
     try {
       setSaving(true);
       const response = await apiClient.put('/api/app-settings', formData);
-      setSettings(response.data.data);
+      const savedData = response.data.data;
+      setSettings(savedData);
+      
+      // Update the AppSettingsContext so theme updates immediately
+      updateSettings({
+        primary_color: savedData.primary_color,
+        secondary_color: savedData.secondary_color,
+        brand_name: savedData.brand_name,
+        logo_url: savedData.logo_url,
+      });
+      
+      // Reload settings to ensure everything is in sync
+      await reloadSettings();
+      
       toast.success('System settings saved successfully');
     } catch (error: any) {
       console.error('Error saving app settings:', error);

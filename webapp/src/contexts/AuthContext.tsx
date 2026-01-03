@@ -11,6 +11,7 @@ interface AuthContextType {
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   loadProfile: () => Promise<void>;
+  updateProfile: (updates: Partial<Profile>) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -340,8 +341,14 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
   };
 
+  const updateProfile = useCallback((updates: Partial<Profile>) => {
+    if (mountedRef.current && profile) {
+      setProfile({ ...profile, ...updates });
+    }
+  }, [profile]);
+
   return (
-    <AuthContext.Provider value={{ user, profile, loading, signIn, signOut, loadProfile: reloadProfile }}>
+    <AuthContext.Provider value={{ user, profile, loading, signIn, signOut, loadProfile: reloadProfile, updateProfile }}>
       {children}
     </AuthContext.Provider>
   );

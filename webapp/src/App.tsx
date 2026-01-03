@@ -11,6 +11,7 @@ import DealsPage from './pages/deals/DealsPage';
 import ShipmentsPage from './pages/shipments/ShipmentsPage';
 import InventoryPage from './pages/inventory/InventoryPage';
 import BillsPage from './pages/bills/BillsPage';
+import InvoicesPage from './pages/invoices/InvoicesPage';
 import SKUsPage from './pages/skus/SKUsPage';
 import ContainersPage from './pages/containers/ContainersPage';
 import ContainerDetailPage from './pages/containers/ContainerDetailPage';
@@ -26,6 +27,7 @@ import UsersPage from './pages/settings/UsersPage';
 import GlobalSettingsPage from './pages/settings/GlobalSettingsPage';
 import FXRatesPage from './pages/settings/FXRatesPage';
 import SystemSettingsPage from './pages/settings/SystemSettingsPage';
+import ReportsAccessPage from './pages/settings/ReportsAccessPage';
 import AccountSettingsPage from './pages/settings/AccountSettingsPage';
 import BaleLabelsPage from './pages/bales/BaleLabelsPage';
 import WarehousesPage from './pages/warehouses/WarehousesPage';
@@ -69,6 +71,7 @@ const App: React.FC = () => {
             <Route path="settings/global" element={<GlobalSettingsPage />} />
             <Route path="settings/fx-rates" element={<FXRatesPage />} />
             <Route path="settings/system" element={<SystemSettingsPage />} />
+            <Route path="settings/reports-access" element={<ReportsAccessPage />} />
             <Route path="settings/account" element={<AccountSettingsPage />} />
             <Route path="bales/labels" element={<BaleLabelsPage />} />
             <Route path="warehouses" element={<WarehousesPage />} />
@@ -77,6 +80,7 @@ const App: React.FC = () => {
             <Route path="shipments" element={<ShipmentsPage />} />
             <Route path="inventory" element={<InventoryPage />} />
             <Route path="bills" element={<BillsPage />} />
+            <Route path="invoices" element={<InvoicesPage />} />
           </Route>
         ) : (
           <Route path="*" element={<Navigate to="/login" replace />} />

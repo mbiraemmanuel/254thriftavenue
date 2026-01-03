@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
 import path from 'path';
-import { authenticateUser } from '../middleware/auth';
+import { authenticateUser, blockInactiveOrganizationCRUD } from '../middleware/auth';
 import { CreateContainerRequest, UpdateContainerRequest, CreateContainerSKULotRequest } from '../types/container';
 import { getFXRateForDate, getFXRateIdForDate } from '../utils/fxRateHelper';
 import { convertCurrency, roundCurrency } from '../utils/currency';
@@ -121,7 +121,7 @@ router.get('/:id', authenticateUser, async (req: Request, res: Response) => {
 });
 
 // Create new container with lots
-router.post('/', authenticateUser, async (req: Request, res: Response) => {
+router.post('/', authenticateUser, blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const userId = req.user!.id;
@@ -288,7 +288,7 @@ router.post('/', authenticateUser, async (req: Request, res: Response) => {
 });
 
 // Update container
-router.patch('/:id', authenticateUser, async (req: Request, res: Response) => {
+router.patch('/:id', authenticateUser, blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const userId = req.user!.id;
@@ -327,7 +327,7 @@ router.patch('/:id', authenticateUser, async (req: Request, res: Response) => {
 });
 
 // Add or update container lot
-router.post('/:id/lots', authenticateUser, async (req: Request, res: Response) => {
+router.post('/:id/lots', authenticateUser, blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const userId = req.user!.id;
@@ -385,7 +385,7 @@ router.post('/:id/lots', authenticateUser, async (req: Request, res: Response) =
 });
 
 // Generate bales from container lots
-router.post('/:id/generate-bales', authenticateUser, async (req: Request, res: Response) => {
+router.post('/:id/generate-bales', authenticateUser, blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const userId = req.user!.id;

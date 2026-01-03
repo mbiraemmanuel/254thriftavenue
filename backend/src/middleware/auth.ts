@@ -191,12 +191,15 @@ export const authenticateUser = async (req: Request, res: Response, next: NextFu
       return;
     }
 
-    // Get user profile from database
+    // Get user profile from database with organization info
     let profile, profileError;
     try {
       const result = await supabaseClient
         .from('profiles')
-        .select('*')
+        .select(`
+          *,
+          organization:organizations(id, name, code, is_active)
+        `)
         .eq('id', user.id)
         .single();
       profile = result.data;
@@ -224,6 +227,20 @@ export const authenticateUser = async (req: Request, res: Response, next: NextFu
         } 
       });
       return;
+    }
+
+    // Check if organization is inactive and user is not Administrator or Super Administrator
+    if (profile.organization && !profile.organization.is_active) {
+      const userRole = profile.role;
+      if (userRole !== 'Administrator' && userRole !== 'Super Administrator') {
+        res.status(403).json({ 
+          success: false,
+          error: { 
+            message: 'Cannot access inactive organization. Only Administrators and Super Administrators can access inactive organizations.',
+          } 
+        });
+        return;
+      }
     }
 
     // Attach user info to request
@@ -284,4 +301,46 @@ export const requireAnyRole = (roles: string[]) => {
 
 // Alias for requireAnyRole - more intuitive name for authorization
 export const authorizeRoles = requireAnyRole;
+
+/**
+ * Middleware to block CRUD operations in inactive organizations
+ * Only Super Administrators can create/edit/delete in inactive organizations
+ */
+export const blockInactiveOrganizationCRUD = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    if (!req.user || !req.user.profile) {
+      res.status(401).json({ 
+        success: false,
+        error: { message: 'Authentication required' } 
+      });
+      return;
+    }
+
+    const userRole = req.user.role;
+    const organization = req.user.profile.organization;
+
+    // Check if organization is inactive
+    if (organization && !organization.is_active) {
+      // Only Super Administrators can perform CRUD operations in inactive organizations
+      if (userRole !== 'Super Administrator') {
+        res.status(403).json({ 
+          success: false,
+          error: { 
+            message: 'Cannot modify records in inactive organization. Only Super Administrators can create, edit, or delete records in inactive organizations.',
+          } 
+        });
+        return;
+      }
+    }
+
+    next();
+  } catch (error) {
+    console.error('Error checking organization status:', error);
+    res.status(500).json({ 
+      success: false,
+      error: { message: 'Failed to verify organization status' } 
+    });
+    return;
+  }
+};
 

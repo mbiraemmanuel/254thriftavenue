@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
 import path from 'path';
-import { authenticateUser, authorizeRoles } from '../middleware/auth';
+import { authenticateUser, authorizeRoles, blockInactiveOrganizationCRUD } from '../middleware/auth';
 import { addOrganizationFilter, getUserOrganizationId } from '../utils/organizationFilter';
 
 //Load environment variables
@@ -29,32 +29,26 @@ const getSupabaseClient = () => {
 
 const router = Router();
 
-//Generate shipment number
-const generateShipmentNumber = async (supabase: any, isTest: boolean, direction: string): Promise<string> => {
-  const prefix = isTest ? 'TEST-SHP-' : 'SHP-';
-  const directionPrefix = direction === 'inbound' ? 'IN-' : 'OUT-';
-  const year = new Date().getFullYear();
-  
-  //Get the latest shipment number for this year and direction
-  const { data: latestShipment } = await supabase
-    .from('shipments')
-    .select('shipment_number')
-    .eq('is_test', isTest)
-    .eq('direction', direction)
-    .like('shipment_number', `${prefix}${directionPrefix}${year}-%`)
-    .order('shipment_number', { ascending: false })
-    .limit(1)
-    .single();
+//Generate display number using database function
+const generateDisplayNumber = async (
+  supabase: any,
+  entityType: string,
+  organizationId: string,
+  isTest: boolean,
+  skuCode?: string
+): Promise<string> => {
+  const { data, error } = await supabase.rpc('generate_display_number', {
+    entity_type_param: entityType,
+    organization_id_param: organizationId,
+    is_test_param: isTest,
+    sku_code_param: skuCode || null,
+  });
 
-  let sequence = 1;
-  if (latestShipment?.shipment_number) {
-    const match = latestShipment.shipment_number.match(/-(\d+)$/);
-    if (match) {
-      sequence = parseInt(match[1], 10) + 1;
-    }
+  if (error || !data) {
+    throw new Error(`Failed to generate display number: ${error?.message || 'Unknown error'}`);
   }
 
-  return `${prefix}${directionPrefix}${year}-${sequence.toString().padStart(4, '0')}`;
+  return data;
 };
 
 //Get all shipments (with filters)
@@ -181,7 +175,7 @@ router.get('/:id', authenticateUser, async (req: Request, res: Response) => {
 });
 
 //Create shipment
-router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'Warehouse Staff']), async (req: Request, res: Response) => {
+router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'Warehouse Staff']), blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -217,13 +211,13 @@ router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager', '
       });
     }
 
-    //Generate shipment number
-    const shipmentNumber = await generateShipmentNumber(supabase, isTest, direction);
+    //Generate display number
+    const displayNumber = await generateDisplayNumber(supabase, 'SHIP', userOrgId, isTest);
 
     const { data: shipment, error } = await supabase
       .from('shipments')
       .insert({
-        shipment_number: shipmentNumber,
+        display_number: displayNumber,
         deal_id,
         company_id,
         warehouse_id,
@@ -258,7 +252,7 @@ router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager', '
 });
 
 //Update shipment
-router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'Warehouse Staff']), async (req: Request, res: Response) => {
+router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'Warehouse Staff']), blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -367,7 +361,7 @@ router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager
 });
 
 //Delete shipment
-router.delete('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager']), async (req: Request, res: Response) => {
+router.delete('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager']), blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -416,7 +410,7 @@ router.delete('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manage
 });
 
 //Add shipment line
-router.post('/:id/lines', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'Warehouse Staff']), async (req: Request, res: Response) => {
+router.post('/:id/lines', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'Warehouse Staff']), blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -496,7 +490,7 @@ router.post('/:id/lines', authenticateUser, authorizeRoles(['Administrator', 'Ma
 });
 
 //Update shipment line
-router.patch('/:id/lines/:lineId', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'Warehouse Staff']), async (req: Request, res: Response) => {
+router.patch('/:id/lines/:lineId', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'Warehouse Staff']), blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
@@ -557,7 +551,7 @@ router.patch('/:id/lines/:lineId', authenticateUser, authorizeRoles(['Administra
 });
 
 //Delete shipment line
-router.delete('/:id/lines/:lineId', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'Warehouse Staff']), async (req: Request, res: Response) => {
+router.delete('/:id/lines/:lineId', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'Warehouse Staff']), blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
     const isTest = req.user?.profile?.test_mode_enabled || false;
