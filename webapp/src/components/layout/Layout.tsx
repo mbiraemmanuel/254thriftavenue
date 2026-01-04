@@ -25,11 +25,11 @@ import {
     Business as BusinessIcon,
     ShoppingCart as DealsIcon,
     LocalShipping as ShipmentsIcon,
+    DirectionsBoat as InboundShipmentsIcon,
     Inventory as InventoryIcon,
     Receipt as BillsIcon,
     Description as InvoiceIcon,
     Category as SKUsIcon,
-    DirectionsBoat as ContainersIcon,
     Warehouse as WarehouseIcon,
     DocumentScanner as ReceivingIcon,
     Label as BarcodeIcon,
@@ -47,7 +47,7 @@ import apiClient from '../../services/apiClient';
 import { AppSettings } from '../../types/appSettings';
 import { Organization } from '../../types/organization';
 
-const drawerWidth = 240;
+const drawerWidth = 260;
 
 const Layout: React.FC = () => {
   const { profile, user, signOut } = useAuth();
@@ -156,19 +156,21 @@ const Layout: React.FC = () => {
   };
 
   // Navigation items based on role
-  // Organized into sections: Operations, Views, Master Data, Settings
+  // Organized into sections: Operations (Purchase/Sales), Views, Master Data, Settings
   const getNavItems = () => {
     const baseItems = [
-      // Operations
-      { text: 'Containers', path: '/containers', icon: <ContainersIcon />, roles: ['Administrator', 'Manager', 'Warehouse Staff', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'operations' },
+      // Operations - Purchase
+      { text: 'Purchase Deals', path: '/deals?type=purchase', icon: <DealsIcon />, roles: ['Administrator', 'Manager', 'Accountant', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'operations' },
+      { text: 'Inbound Shipments', path: '/shipments?direction=inbound', icon: <InboundShipmentsIcon />, roles: ['Administrator', 'Manager', 'Warehouse Staff', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'operations' },
       { text: 'Receiving', path: '/receiving', icon: <ReceivingIcon />, roles: ['Administrator', 'Manager', 'Warehouse Staff', 'Super Administrator'], isPlaceholder: false, section: 'operations' },
-      { text: 'Bale Labels', path: '/bales/labels', icon: <BarcodeIcon />, roles: ['Administrator', 'Manager', 'Warehouse Staff', 'Super Administrator'], isPlaceholder: false, section: 'operations' },
-      { text: 'Sales', path: '/sales', icon: <SalesIcon />, roles: ['Administrator', 'Manager', 'Warehouse Staff', 'Accountant', 'Super Administrator'], isPlaceholder: false, section: 'operations' },
-      { text: 'Deals', path: '/deals', icon: <DealsIcon />, roles: ['Administrator', 'Manager', 'Accountant', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'operations' },
-      { text: 'Shipments', path: '/shipments', icon: <ShipmentsIcon />, roles: ['Administrator', 'Manager', 'Warehouse Staff', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'operations' },
       { text: 'Bills', path: '/bills', icon: <BillsIcon />, roles: ['Administrator', 'Manager', 'Accountant', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'operations' },
-      { text: 'Invoices', path: '/invoices', icon: <InvoiceIcon />, roles: ['Administrator', 'Manager', 'Accountant', 'Viewer', 'Warehouse Staff', 'Super Administrator'], isPlaceholder: false, section: 'operations' },
       
+      // Operations - Sales
+      { text: 'Sales Deals', path: '/deals?type=sale', icon: <DealsIcon />, roles: ['Administrator', 'Manager', 'Accountant', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'operations' },
+      { text: 'Sales Orders', path: '/sales', icon: <SalesIcon />, roles: ['Administrator', 'Manager', 'Warehouse Staff', 'Accountant', 'Super Administrator'], isPlaceholder: false, section: 'operations' },
+      { text: 'Outbound Shipments', path: '/shipments?direction=outbound', icon: <ShipmentsIcon />, roles: ['Administrator', 'Manager', 'Warehouse Staff', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'operations' },
+      { text: 'Invoices', path: '/invoices', icon: <InvoiceIcon />, roles: ['Administrator', 'Manager', 'Accountant', 'Viewer', 'Warehouse Staff', 'Super Administrator'], isPlaceholder: false, section: 'operations' },
+            
       // Views
       { text: 'Dashboard', path: '/dashboard', icon: <DashboardIcon />, roles: ['Administrator', 'Manager', 'Warehouse Staff', 'Accountant', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'views' },
       { text: 'Inventory', path: '/inventory', icon: <InventoryIcon />, roles: ['Administrator', 'Manager', 'Warehouse Staff', 'Accountant', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'views' },
@@ -181,11 +183,7 @@ const Layout: React.FC = () => {
       { text: 'Companies', path: '/companies', icon: <BusinessIcon />, roles: ['Administrator', 'Manager', 'Accountant', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'masterData' },
       
       // Settings
-      { text: 'Reports Access', path: '/settings/reports-access', icon: <ReportsIcon />, roles: ['Administrator', 'Manager', 'Super Administrator'], isPlaceholder: false, section: 'settings' },
-      { text: 'Personal Settings', path: '/settings/account', icon: <SettingsIcon />, roles: ['Administrator', 'Manager', 'Warehouse Staff', 'Accountant', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'settings' },
-      { text: 'Manage Users', path: '/settings/users', icon: <SettingsIcon />, roles: ['Administrator', 'Super Administrator'], isPlaceholder: false, section: 'settings' },
-      { text: 'System Settings', path: '/settings/system', icon: <SettingsIcon />, roles: ['Administrator', 'Manager', 'Super Administrator'], isPlaceholder: false, section: 'settings' },
-      { text: 'Global Settings', path: '/settings/global', icon: <SettingsIcon />, roles: ['Super Administrator'], isPlaceholder: false, section: 'settings' },
+      { text: 'Settings', path: '/settings', icon: <SettingsIcon />, roles: ['Administrator', 'Manager', 'Warehouse Staff', 'Accountant', 'Viewer', 'Super Administrator'], isPlaceholder: false, section: 'settings' },
     ];
 
     // If profile is not loaded yet, show at least Dashboard (available to all roles)
@@ -221,11 +219,34 @@ const Layout: React.FC = () => {
   const viewsItems = navItems.filter(item => item.section === 'views');
   const masterDataItems = navItems.filter(item => item.section === 'masterData');
   const settingsItems = navItems.filter(item => item.section === 'settings');
+  
+  // Separate operations items into Purchase and Sales workflows
+  const purchaseItems = operationsItems.filter(item => 
+    item.text === 'Purchase Deals' || 
+    item.text === 'Inbound Shipments' || 
+    item.text === 'Receiving' || 
+    item.text === 'Bills'
+  );
+  const salesItems = operationsItems.filter(item => 
+    item.text === 'Sales Deals' || 
+    item.text === 'Sales Orders' || 
+    item.text === 'Outbound Shipments' || 
+    item.text === 'Invoices'
+  );
+  const sharedOperationsItems = operationsItems.filter(item => 
+    !purchaseItems.includes(item) && !salesItems.includes(item)
+  );
 
-  const renderNavItem = (item: any) => (
+  const renderNavItem = (item: any) => {
+    // For Settings menu item, check if pathname starts with /settings
+    const isSelected = item.path === '/settings' 
+      ? location.pathname.startsWith('/settings')
+      : location.pathname === item.path;
+    
+    return (
     <ListItem key={item.text} disablePadding>
       <ListItemButton
-        selected={location.pathname === item.path}
+        selected={isSelected}
         onClick={() => {
           navigate(item.path);
           setMobileOpen(false);
@@ -248,7 +269,8 @@ const Layout: React.FC = () => {
         <ListItemText primary={item.text} />
       </ListItemButton>
     </ListItem>
-  );
+    );
+  };
 
   const drawer = (
     <Box>
@@ -288,15 +310,32 @@ const Layout: React.FC = () => {
         </>
       )}
       
-      {/* Operations Section */}
-      {operationsItems.length > 0 && (
-        <>
-          <List>
-            {operationsItems.map(renderNavItem)}
-          </List>
-          <Divider />
-        </>
+      {/* Operations Section - Purchase Workflow */}
+      {purchaseItems.length > 0 && (
+        <List>
+          {purchaseItems.map(renderNavItem)}
+        </List>
       )}
+      
+      {/* Divider between Purchase and Sales workflows */}
+      {(purchaseItems.length > 0 && salesItems.length > 0) && <Divider />}
+      
+      {/* Operations Section - Sales Workflow */}
+      {salesItems.length > 0 && (
+        <List>
+          {salesItems.map(renderNavItem)}
+        </List>
+      )}
+      
+      {/* Shared Operations Items (e.g., Bale Labels) */}
+      {sharedOperationsItems.length > 0 && (
+        <List>
+          {sharedOperationsItems.map(renderNavItem)}
+        </List>
+      )}
+      
+      {/* Divider after Operations Section */}
+      {operationsItems.length > 0 && <Divider />}
       
       {/* Master Data Section */}
       {masterDataItems.length > 0 && (
