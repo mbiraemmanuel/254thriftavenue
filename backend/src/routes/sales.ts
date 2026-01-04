@@ -167,10 +167,30 @@ router.post('/orders', authenticateUser, blockInactiveOrganizationCRUD, async (r
 
     const displayNumber = displayNumberData;
 
+    // Validate deal_id if provided (must be unique, 1-to-1 relationship)
+    if (orderData.deal_id) {
+      const { data: existingOrder } = await supabase
+        .from('sales_orders')
+        .select('id')
+        .eq('deal_id', orderData.deal_id)
+        .eq('is_test', isTest)
+        .single();
+      
+      if (existingOrder) {
+        return res.status(400).json({
+          success: false,
+          error: {
+            message: 'A sales order already exists for this deal',
+          },
+        });
+      }
+    }
+
     const { data, error } = await supabase
       .from('sales_orders')
       .insert({
         display_number: displayNumber,
+        deal_id: orderData.deal_id || null,
         company_id: orderData.company_id,
         warehouse_id: orderData.warehouse_id,
         status: 'draft',
@@ -181,6 +201,10 @@ router.post('/orders', authenticateUser, blockInactiveOrganizationCRUD, async (r
         vat_amount: 0,
         total_amount: 0,
         payment_status: 'unpaid',
+        shipping_address: orderData.shipping_address || null,
+        shipping_city: orderData.shipping_city || null,
+        shipping_country: orderData.shipping_country || null,
+        shipping_postal_code: orderData.shipping_postal_code || null,
         organization_id: organizationId,
         is_test: isTest,
         created_by: userId,
@@ -259,7 +283,7 @@ router.post('/scan', authenticateUser, blockInactiveOrganizationCRUD, async (req
     // Find bale - verify it belongs to user's organization
     let baleQuery = supabase
       .from('bales')
-      .select('*, skus(sku_code, name)')
+      .select('*, skus(sku_code, name), deal_lines(id, deal_id)')
       .eq('bale_code', bale_code)
       .eq('is_test', isTest);
     
@@ -328,6 +352,22 @@ router.post('/scan', authenticateUser, blockInactiveOrganizationCRUD, async (req
       reportingCurrencyTotal = price;
     }
 
+    // Get deal_line_id from bale if it exists and matches the order's deal
+    let dealLineId = null;
+    if (bale.deal_line_id && order.deal_id) {
+      // Verify the deal_line belongs to the order's deal
+      const { data: dealLine } = await supabase
+        .from('deal_lines')
+        .select('id, deal_id')
+        .eq('id', bale.deal_line_id)
+        .eq('deal_id', order.deal_id)
+        .single();
+      
+      if (dealLine) {
+        dealLineId = dealLine.id;
+      }
+    }
+
     // Create order line
     const { data: line, error: lineError } = await supabase
       .from('sales_order_lines')
@@ -336,6 +376,7 @@ router.post('/scan', authenticateUser, blockInactiveOrganizationCRUD, async (req
         bale_id: bale.id,
         sku_id: bale.sku_id,
         grade: bale.grade,
+        deal_line_id: dealLineId,
         unit_price_amount: price,
         unit_price_currency: currency,
         line_total_amount: price, // For now, 1 bale per line

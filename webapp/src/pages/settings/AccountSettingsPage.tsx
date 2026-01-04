@@ -29,7 +29,11 @@ interface Warehouse {
   is_active: boolean;
 }
 
-const AccountSettingsPage: React.FC = () => {
+interface AccountSettingsPageProps {
+  hideHeader?: boolean;
+}
+
+const AccountSettingsPage: React.FC<AccountSettingsPageProps> = ({ hideHeader = false }) => {
   const { profile, user, loadProfile } = useAuth();
   const { currencies, loading: currenciesLoading } = useCurrencies();
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
@@ -206,19 +210,13 @@ const AccountSettingsPage: React.FC = () => {
 
   return (
     <Box>
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
-        <Typography variant="h4" component="h1">
-          Personal Settings
-        </Typography>
-        <Button
-          variant="contained"
-          startIcon={<SaveIcon />}
-          onClick={handleSave}
-          disabled={saving}
-        >
-          {saving ? 'Saving...' : 'Save Changes'}
-        </Button>
-      </Box>
+      {!hideHeader && (
+        <Box mb={3}>
+          <Typography variant="h4" component="h1">
+            Personal Settings
+          </Typography>
+        </Box>
+      )}
 
       <Paper sx={{ p: 3 }}>
         <Grid container spacing={3}>
@@ -416,6 +414,17 @@ const AccountSettingsPage: React.FC = () => {
             </Alert>
           </Grid>
         </Grid>
+        <Box display="flex" justifyContent="flex-end" alignItems="center" sx={{ mt: 4, pt: 3, borderTop: 1, borderColor: 'divider' }}>
+          <Button
+            variant="contained"
+            startIcon={<SaveIcon />}
+            onClick={handleSave}
+            disabled={saving}
+            size="large"
+          >
+            {saving ? 'Saving...' : 'Save Changes'}
+          </Button>
+        </Box>
       </Paper>
     </Box>
   );

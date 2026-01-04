@@ -376,5 +376,368 @@ router.delete('/:id', authenticateUser, authorizeRoles(['Administrator', 'Super 
   }
 });
 
+// ============================================================================
+// Bill Lines Endpoints
+// ============================================================================
+
+// Get all bill lines for a bill
+router.get('/:billId/lines', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'Accountant', 'Viewer', 'Super Administrator']), async (req: Request, res: Response) => {
+  try {
+    const supabase = getSupabaseClient();
+    const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
+    const { billId } = req.params;
+
+    // Verify bill exists and belongs to user's organization
+    let billQuery = supabase
+      .from('bills')
+      .select('id')
+      .eq('id', billId)
+      .eq('is_test', isTest);
+    
+    billQuery = addOrganizationFilter(billQuery, userRole, userOrgId);
+    const { data: bill, error: billError } = await billQuery.single();
+
+    if (billError || !bill) {
+      return res.status(404).json({
+        success: false,
+        error: 'Bill not found',
+      });
+    }
+
+    let query = supabase
+      .from('bill_lines')
+      .select('*')
+      .eq('bill_id', billId)
+      .eq('is_test', isTest);
+    
+    query = addOrganizationFilter(query, userRole, userOrgId);
+    const { data, error } = await query.order('line_number', { ascending: true });
+
+    if (error) throw error;
+
+    res.status(200).json({
+      success: true,
+      data: data || [],
+    });
+  } catch (error: any) {
+    console.error('Error fetching bill lines:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message || 'Failed to fetch bill lines',
+    });
+  }
+});
+
+// Create bill line
+router.post('/:billId/lines', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'Warehouse Staff', 'Super Administrator']), blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
+  try {
+    const supabase = getSupabaseClient();
+    const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userId = req.user?.id;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
+    const organizationId = getUserOrganizationId(userRole, userOrgId);
+    const { billId } = req.params;
+
+    if (!organizationId) {
+      return res.status(400).json({
+        success: false,
+        error: 'User must be associated with an organization',
+      });
+    }
+
+    // Verify bill exists and belongs to user's organization
+    let billQuery = supabase
+      .from('bills')
+      .select('id, status')
+      .eq('id', billId)
+      .eq('is_test', isTest);
+    
+    billQuery = addOrganizationFilter(billQuery, userRole, userOrgId);
+    const { data: bill, error: billError } = await billQuery.single();
+
+    if (billError || !bill) {
+      return res.status(404).json({
+        success: false,
+        error: 'Bill not found',
+      });
+    }
+
+    // Don't allow adding lines to paid or cancelled bills
+    if (bill.status === 'paid' || bill.status === 'cancelled') {
+      return res.status(400).json({
+        success: false,
+        error: 'Cannot add lines to paid or cancelled bills',
+      });
+    }
+
+    const { line_number, description, amount, currency_code } = req.body;
+
+    if (!line_number || !description || amount === undefined || !currency_code) {
+      return res.status(400).json({
+        success: false,
+        error: 'line_number, description, amount, and currency_code are required',
+      });
+    }
+
+    // Validate currency code
+    const validCurrencies = ['USD', 'KES', 'CNY'];
+    if (!validCurrencies.includes(currency_code)) {
+      return res.status(400).json({
+        success: false,
+        error: `Invalid currency_code. Valid currencies: ${validCurrencies.join(', ')}`,
+      });
+    }
+
+    // Check if line_number already exists for this bill
+    const { data: existingLine } = await supabase
+      .from('bill_lines')
+      .select('id')
+      .eq('bill_id', billId)
+      .eq('line_number', line_number)
+      .single();
+
+    if (existingLine) {
+      return res.status(400).json({
+        success: false,
+        error: `Line number ${line_number} already exists for this bill`,
+      });
+    }
+
+    const { data: billLine, error } = await supabase
+      .from('bill_lines')
+      .insert({
+        bill_id: billId,
+        line_number: Number(line_number),
+        description,
+        amount: Number(amount),
+        currency_code,
+        organization_id: organizationId,
+        is_test: isTest,
+        created_by: userId,
+        updated_by: userId,
+      })
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    // Recalculate bill total from lines
+    await recalculateBillTotal(supabase, billId, isTest, userId);
+
+    res.status(201).json({
+      success: true,
+      data: billLine,
+    });
+  } catch (error: any) {
+    console.error('Error creating bill line:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message || 'Failed to create bill line',
+    });
+  }
+});
+
+// Update bill line
+router.patch('/:billId/lines/:lineId', authenticateUser, authorizeRoles(['Administrator', 'Manager', 'Super Administrator']), blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
+  try {
+    const supabase = getSupabaseClient();
+    const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userId = req.user?.id;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
+    const { billId, lineId } = req.params;
+
+    // Verify bill line exists and belongs to user's organization
+    let lineQuery = supabase
+      .from('bill_lines')
+      .select('*, bills(id, status)')
+      .eq('id', lineId)
+      .eq('bill_id', billId)
+      .eq('is_test', isTest);
+    
+    lineQuery = addOrganizationFilter(lineQuery, userRole, userOrgId);
+    const { data: existingLine, error: fetchError } = await lineQuery.single();
+
+    if (fetchError || !existingLine) {
+      return res.status(404).json({
+        success: false,
+        error: 'Bill line not found',
+      });
+    }
+
+    // Don't allow updating lines in paid or cancelled bills
+    if (existingLine.bills?.status === 'paid' || existingLine.bills?.status === 'cancelled') {
+      return res.status(400).json({
+        success: false,
+        error: 'Cannot update lines in paid or cancelled bills',
+      });
+    }
+
+    const updateData: any = {
+      updated_by: userId,
+      updated_at: new Date().toISOString(),
+    };
+
+    if (req.body.line_number !== undefined) updateData.line_number = Number(req.body.line_number);
+    if (req.body.description !== undefined) updateData.description = req.body.description;
+    if (req.body.amount !== undefined) updateData.amount = Number(req.body.amount);
+    if (req.body.currency_code !== undefined) {
+      const validCurrencies = ['USD', 'KES', 'CNY'];
+      if (!validCurrencies.includes(req.body.currency_code)) {
+        return res.status(400).json({
+          success: false,
+          error: `Invalid currency_code. Valid currencies: ${validCurrencies.join(', ')}`,
+        });
+      }
+      updateData.currency_code = req.body.currency_code;
+    }
+
+    // Check if new line_number conflicts with existing line
+    if (req.body.line_number !== undefined && req.body.line_number !== existingLine.line_number) {
+      const { data: conflictingLine } = await supabase
+        .from('bill_lines')
+        .select('id')
+        .eq('bill_id', billId)
+        .eq('line_number', req.body.line_number)
+        .neq('id', lineId)
+        .single();
+
+      if (conflictingLine) {
+        return res.status(400).json({
+          success: false,
+          error: `Line number ${req.body.line_number} already exists for this bill`,
+        });
+      }
+    }
+
+    let updateQuery = supabase
+      .from('bill_lines')
+      .update(updateData)
+      .eq('id', lineId);
+    
+    updateQuery = addOrganizationFilter(updateQuery, userRole, userOrgId);
+    const { data: billLine, error } = await updateQuery.select().single();
+
+    if (error) throw error;
+
+    // Recalculate bill total from lines
+    await recalculateBillTotal(supabase, billId, isTest, userId);
+
+    res.status(200).json({
+      success: true,
+      data: billLine,
+    });
+  } catch (error: any) {
+    console.error('Error updating bill line:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message || 'Failed to update bill line',
+    });
+  }
+});
+
+// Delete bill line
+router.delete('/:billId/lines/:lineId', authenticateUser, authorizeRoles(['Administrator', 'Super Administrator']), blockInactiveOrganizationCRUD, async (req: Request, res: Response) => {
+  try {
+    const supabase = getSupabaseClient();
+    const isTest = req.user?.profile?.test_mode_enabled || false;
+    const userId = req.user?.id;
+    const userRole = req.user?.profile?.role;
+    const userOrgId = req.user?.profile?.organization_id;
+    const { billId, lineId } = req.params;
+
+    // Verify bill line exists and belongs to user's organization
+    let lineQuery = supabase
+      .from('bill_lines')
+      .select('*, bills(id, status)')
+      .eq('id', lineId)
+      .eq('bill_id', billId)
+      .eq('is_test', isTest);
+    
+    lineQuery = addOrganizationFilter(lineQuery, userRole, userOrgId);
+    const { data: existingLine, error: fetchError } = await lineQuery.single();
+
+    if (fetchError || !existingLine) {
+      return res.status(404).json({
+        success: false,
+        error: 'Bill line not found',
+      });
+    }
+
+    // Don't allow deleting lines from paid or cancelled bills
+    if (existingLine.bills?.status === 'paid' || existingLine.bills?.status === 'cancelled') {
+      return res.status(400).json({
+        success: false,
+        error: 'Cannot delete lines from paid or cancelled bills',
+      });
+    }
+
+    let deleteQuery = supabase
+      .from('bill_lines')
+      .delete()
+      .eq('id', lineId);
+    
+    deleteQuery = addOrganizationFilter(deleteQuery, userRole, userOrgId);
+    const { error } = await deleteQuery;
+
+    if (error) throw error;
+
+    // Recalculate bill total from lines
+    await recalculateBillTotal(supabase, billId, isTest, userId);
+
+    res.status(200).json({
+      success: true,
+      message: 'Bill line deleted successfully',
+    });
+  } catch (error: any) {
+    console.error('Error deleting bill line:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message || 'Failed to delete bill line',
+    });
+  }
+});
+
+// Helper function to recalculate bill total from lines
+async function recalculateBillTotal(supabase: any, billId: string, isTest: boolean, userId: string): Promise<void> {
+  try {
+    // Get all bill lines
+    const { data: lines, error: linesError } = await supabase
+      .from('bill_lines')
+      .select('amount, currency_code')
+      .eq('bill_id', billId)
+      .eq('is_test', isTest);
+
+    if (linesError) throw linesError;
+
+    // Calculate total (assuming all lines are in the same currency for simplicity)
+    // In a more complex scenario, you'd need to convert currencies
+    const total = lines?.reduce((sum, line) => sum + Number(line.amount || 0), 0) || 0;
+
+    // Get bill to get its currency
+    const { data: bill } = await supabase
+      .from('bills')
+      .select('currency_code, fx_rate_id')
+      .eq('id', billId)
+      .single();
+
+    // Update bill amount
+    await supabase
+      .from('bills')
+      .update({
+        amount: total,
+        updated_by: userId,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', billId);
+  } catch (error: any) {
+    console.error('Error recalculating bill total:', error);
+    throw error;
+  }
+}
+
 export default router;
 

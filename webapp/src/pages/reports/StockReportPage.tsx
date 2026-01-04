@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Box,
   Paper,
@@ -39,12 +39,14 @@ const StockReportPage: React.FC = () => {
   const { canAccessReport, loading: permissionsLoading } = useReportPermissions();
   const [data, setData] = useState<StockReportRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const hasLoadedRef = useRef(false);
 
   useEffect(() => {
-    if (!permissionsLoading && canAccessReport('stock')) {
+    if (!permissionsLoading && canAccessReport('stock') && !hasLoadedRef.current) {
+      hasLoadedRef.current = true;
       loadReport();
     }
-  }, [permissionsLoading, canAccessReport]);
+  }, [permissionsLoading]); // Only depend on permissionsLoading
 
   const loadReport = async () => {
     try {
@@ -54,6 +56,7 @@ const StockReportPage: React.FC = () => {
     } catch (error: any) {
       console.error('Error loading stock report:', error);
       toast.error('Failed to load stock report');
+      hasLoadedRef.current = false; // Allow retry on error
     } finally {
       setLoading(false);
     }

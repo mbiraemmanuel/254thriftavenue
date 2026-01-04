@@ -177,6 +177,18 @@ const InvoicePage: React.FC = () => {
             <Typography variant="body2">
               <strong>Status:</strong> {order.status}
             </Typography>
+            {order.deal_id && (
+              <Typography variant="body2" sx={{ mt: 1 }}>
+                <strong>Deal:</strong>{' '}
+                <Button
+                  size="small"
+                  onClick={() => navigate(`/deals?type=sale&id=${order.deal_id}`)}
+                  sx={{ textTransform: 'none', p: 0, minWidth: 'auto' }}
+                >
+                  View Deal
+                </Button>
+              </Typography>
+            )}
           </Box>
           <Box sx={{ textAlign: 'right' }}>
             <Typography variant="subtitle2" color="text.secondary" gutterBottom>
@@ -195,6 +207,19 @@ const InvoicePage: React.FC = () => {
               <Typography variant="body2" sx={{ mt: 1 }}>
                 {company.address}
               </Typography>
+            )}
+            {order.shipping_address && (
+              <Box sx={{ mt: 2, pt: 2, borderTop: 1, borderColor: 'divider' }}>
+                <Typography variant="subtitle2" color="text.secondary" gutterBottom>
+                  Ship To
+                </Typography>
+                <Typography variant="body2">
+                  {order.shipping_address}
+                  {order.shipping_city && `, ${order.shipping_city}`}
+                  {order.shipping_country && `, ${order.shipping_country}`}
+                  {order.shipping_postal_code && ` ${order.shipping_postal_code}`}
+                </Typography>
+              </Box>
             )}
           </Box>
         </Box>

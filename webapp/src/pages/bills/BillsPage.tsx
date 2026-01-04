@@ -38,6 +38,8 @@ import {
   Bill,
   CreateBillRequest,
   UpdateBillRequest,
+  BillLine,
+  CreateBillLineRequest,
   BILL_STATUSES,
 } from '../../types/bill';
 import { Company } from '../../types/company';
@@ -56,6 +58,8 @@ const BillsPage: React.FC = () => {
   const [openViewDialog, setOpenViewDialog] = useState(false);
   const [editingBill, setEditingBill] = useState<Bill | null>(null);
   const [viewingBill, setViewingBill] = useState<Bill | null>(null);
+  const [billLines, setBillLines] = useState<BillLine[]>([]);
+  const [loadingBillLines, setLoadingBillLines] = useState(false);
   const [filters, setFilters] = useState({
     status: '',
     company_id: '',
@@ -131,6 +135,23 @@ const BillsPage: React.FC = () => {
     }
   };
 
+  const loadBillLines = async (billId: string) => {
+    try {
+      setLoadingBillLines(true);
+      const response = await apiClient.get(`/api/bills/${billId}/lines`);
+      setBillLines(response.data.data || []);
+    } catch (error: any) {
+      console.error('Error loading bill lines:', error);
+      // Don't show error if bill has no lines yet
+      if (error.response?.status !== 404) {
+        toast.error('Failed to load bill lines');
+      }
+      setBillLines([]);
+    } finally {
+      setLoadingBillLines(false);
+    }
+  };
+
   const handleOpenBillDialog = async (bill?: Bill) => {
     if (bill) {
       const fullBill = await loadBillDetails(bill.id);
@@ -145,6 +166,7 @@ const BillsPage: React.FC = () => {
         status: bill.status,
         notes: bill.notes || '',
       });
+      await loadBillLines(bill.id);
     } else {
       setEditingBill(null);
       setBillFormData({
@@ -157,6 +179,7 @@ const BillsPage: React.FC = () => {
         status: 'draft',
         notes: '',
       });
+      setBillLines([]);
     }
     setOpenBillDialog(true);
   };
@@ -164,17 +187,115 @@ const BillsPage: React.FC = () => {
   const handleCloseBillDialog = () => {
     setOpenBillDialog(false);
     setEditingBill(null);
+    setBillLines([]);
+  };
+
+  const handleAddBillLine = () => {
+    const nextLineNumber = billLines.length > 0 
+      ? Math.max(...billLines.map(l => l.line_number)) + 1 
+      : 1;
+    const newLine: BillLine = {
+      id: `temp-${Date.now()}`,
+      bill_id: editingBill?.id || '',
+      line_number: nextLineNumber,
+      description: '',
+      amount: 0,
+      currency_code: billFormData.currency_code || 'USD',
+      organization_id: profile?.organization_id || '',
+      is_test: profile?.test_mode_enabled || false,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    setBillLines([...billLines, newLine]);
+  };
+
+  const handleUpdateBillLine = (lineId: string, updates: Partial<BillLine>) => {
+    setBillLines(billLines.map(line => 
+      line.id === lineId ? { ...line, ...updates } : line
+    ));
+  };
+
+  const handleDeleteBillLine = async (lineId: string) => {
+    if (lineId.startsWith('temp-')) {
+      // Temporary line, just remove from state
+      setBillLines(billLines.filter(line => line.id !== lineId));
+      return;
+    }
+
+    if (!editingBill) return;
+
+    try {
+      await apiClient.delete(`/api/bills/${editingBill.id}/lines/${lineId}`);
+      toast.success('Bill line deleted successfully');
+      await loadBillLines(editingBill.id);
+    } catch (error: any) {
+      console.error('Error deleting bill line:', error);
+      toast.error(error.response?.data?.error || 'Failed to delete bill line');
+    }
+  };
+
+  const handleSaveBillLine = async (line: BillLine) => {
+    if (!editingBill) return;
+
+    try {
+      if (line.id.startsWith('temp-')) {
+        // Create new line
+        await apiClient.post(`/api/bills/${editingBill.id}/lines`, {
+          line_number: line.line_number,
+          description: line.description,
+          amount: line.amount,
+          currency_code: line.currency_code,
+        });
+        toast.success('Bill line added successfully');
+      } else {
+        // Update existing line
+        await apiClient.patch(`/api/bills/${editingBill.id}/lines/${line.id}`, {
+          line_number: line.line_number,
+          description: line.description,
+          amount: line.amount,
+          currency_code: line.currency_code,
+        });
+        toast.success('Bill line updated successfully');
+      }
+      await loadBillLines(editingBill.id);
+    } catch (error: any) {
+      console.error('Error saving bill line:', error);
+      toast.error(error.response?.data?.error || 'Failed to save bill line');
+    }
   };
 
   const handleSubmitBill = async () => {
     try {
+      let billId: string;
       if (editingBill) {
         await apiClient.patch(`/api/bills/${editingBill.id}`, billFormData);
+        billId = editingBill.id;
         toast.success('Bill updated successfully');
       } else {
-        await apiClient.post('/api/bills', billFormData);
+        const response = await apiClient.post('/api/bills', billFormData);
+        billId = response.data.data.id;
         toast.success('Bill created successfully');
       }
+
+      // Save all bill lines
+      for (const line of billLines) {
+        if (line.id.startsWith('temp-')) {
+          await apiClient.post(`/api/bills/${billId}/lines`, {
+            line_number: line.line_number,
+            description: line.description,
+            amount: line.amount,
+            currency_code: line.currency_code || billFormData.currency_code,
+          });
+        } else {
+          await apiClient.patch(`/api/bills/${billId}/lines/${line.id}`, {
+            line_number: line.line_number,
+            description: line.description,
+            amount: line.amount,
+            currency_code: line.currency_code,
+          });
+        }
+      }
+
       handleCloseBillDialog();
       loadBills();
     } catch (error: any) {
@@ -202,6 +323,7 @@ const BillsPage: React.FC = () => {
     const fullBill = await loadBillDetails(bill.id);
     if (fullBill) {
       setViewingBill(fullBill);
+      await loadBillLines(bill.id);
       setOpenViewDialog(true);
     }
   };
@@ -532,6 +654,130 @@ const BillsPage: React.FC = () => {
                 rows={3}
               />
             </Grid>
+            {openBillDialog && (
+              <>
+                <Grid item xs={12}>
+                  <Divider sx={{ my: 2 }} />
+                  <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
+                    <Typography variant="h6">Bill Lines</Typography>
+                    {canEdit && (
+                      <Button
+                        variant="outlined"
+                        size="small"
+                        startIcon={<AddIcon />}
+                        onClick={handleAddBillLine}
+                      >
+                        Add Line
+                      </Button>
+                    )}
+                  </Box>
+                </Grid>
+                <Grid item xs={12}>
+                  {loadingBillLines ? (
+                    <CircularProgress size={24} />
+                  ) : billLines.length === 0 ? (
+                    <Typography variant="body2" color="text.secondary">
+                      No bill lines. Click "Add Line" to add items.
+                    </Typography>
+                  ) : (
+                    <TableContainer component={Paper} variant="outlined">
+                      <Table size="small">
+                        <TableHead>
+                          <TableRow>
+                            <TableCell>Line #</TableCell>
+                            <TableCell>Description</TableCell>
+                            <TableCell>Amount</TableCell>
+                            <TableCell>Currency</TableCell>
+                            <TableCell>Actions</TableCell>
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          {billLines.map((line) => (
+                            <TableRow key={line.id}>
+                              <TableCell>
+                                <TextField
+                                  size="small"
+                                  type="number"
+                                  value={line.line_number}
+                                  onChange={(e) => handleUpdateBillLine(line.id, { 
+                                    line_number: parseInt(e.target.value) || 1 
+                                  })}
+                                  inputProps={{ min: 1, style: { width: '60px' } }}
+                                  disabled={!canEdit}
+                                />
+                              </TableCell>
+                              <TableCell>
+                                <TextField
+                                  size="small"
+                                  fullWidth
+                                  value={line.description}
+                                  onChange={(e) => handleUpdateBillLine(line.id, { 
+                                    description: e.target.value 
+                                  })}
+                                  disabled={!canEdit}
+                                />
+                              </TableCell>
+                              <TableCell>
+                                <TextField
+                                  size="small"
+                                  type="number"
+                                  value={line.amount}
+                                  onChange={(e) => handleUpdateBillLine(line.id, { 
+                                    amount: parseFloat(e.target.value) || 0 
+                                  })}
+                                  inputProps={{ step: 0.01, min: 0, style: { width: '100px' } }}
+                                  disabled={!canEdit}
+                                />
+                              </TableCell>
+                              <TableCell>
+                                <FormControl size="small" sx={{ minWidth: 100 }}>
+                                  <Select
+                                    value={line.currency_code || 'USD'}
+                                    onChange={(e) => handleUpdateBillLine(line.id, { 
+                                      currency_code: e.target.value as CurrencyCode 
+                                    })}
+                                    disabled={!canEdit}
+                                  >
+                                    {CURRENCIES.map((currency: { value: CurrencyCode; label: string }) => (
+                                      <MenuItem key={currency.value} value={currency.value}>
+                                        {currency.value}
+                                      </MenuItem>
+                                    ))}
+                                  </Select>
+                                </FormControl>
+                              </TableCell>
+                              <TableCell>
+                                {canEdit && (
+                                  <>
+                                    {!line.id.startsWith('temp-') && (
+                                      <IconButton
+                                        size="small"
+                                        onClick={() => handleSaveBillLine(line)}
+                                        title="Save"
+                                      >
+                                        <EditIcon fontSize="small" />
+                                      </IconButton>
+                                    )}
+                                    <IconButton
+                                      size="small"
+                                      color="error"
+                                      onClick={() => handleDeleteBillLine(line.id)}
+                                      title="Delete"
+                                    >
+                                      <DeleteIcon fontSize="small" />
+                                    </IconButton>
+                                  </>
+                                )}
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </TableContainer>
+                  )}
+                </Grid>
+              </>
+            )}
           </Grid>
         </DialogContent>
         <DialogActions>
@@ -627,6 +873,41 @@ const BillsPage: React.FC = () => {
               </Grid>
 
               <Divider sx={{ my: 3 }} />
+
+              {billLines.length > 0 ? (
+                <>
+                  <Box mb={3}>
+                    <Typography variant="h6" gutterBottom>
+                      Line Items
+                    </Typography>
+                    <TableContainer component={Paper} variant="outlined">
+                      <Table size="small">
+                        <TableHead>
+                          <TableRow>
+                            <TableCell>Line #</TableCell>
+                            <TableCell>Description</TableCell>
+                            <TableCell align="right">Amount</TableCell>
+                            <TableCell>Currency</TableCell>
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          {billLines.map((line) => (
+                            <TableRow key={line.id}>
+                              <TableCell>{line.line_number}</TableCell>
+                              <TableCell>{line.description}</TableCell>
+                              <TableCell align="right">
+                                {formatCurrency(line.amount, line.currency_code || 'USD')}
+                              </TableCell>
+                              <TableCell>{line.currency_code || 'USD'}</TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </TableContainer>
+                  </Box>
+                  <Divider sx={{ my: 3 }} />
+                </>
+              ) : null}
 
               <Box mb={3}>
                 <Typography variant="h6" gutterBottom>

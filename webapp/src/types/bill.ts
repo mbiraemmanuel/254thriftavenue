@@ -49,6 +49,30 @@ export interface CreateBillRequest {
 
 export interface UpdateBillRequest extends Partial<CreateBillRequest> {}
 
+export interface BillLine {
+  id: string;
+  bill_id: string;
+  line_number: number;
+  description: string;
+  amount: number;
+  currency_code?: CurrencyCode | null;
+  organization_id: string;
+  is_test: boolean;
+  created_by?: string | null;
+  created_at: string;
+  updated_by?: string | null;
+  updated_at: string;
+}
+
+export interface CreateBillLineRequest {
+  line_number: number;
+  description: string;
+  amount: number;
+  currency_code: CurrencyCode;
+}
+
+export interface UpdateBillLineRequest extends Partial<CreateBillLineRequest> {}
+
 export const BILL_STATUSES: { value: BillStatus; label: string }[] = [
   { value: 'draft', label: 'Draft' },
   { value: 'open', label: 'Open' },

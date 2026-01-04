@@ -6,6 +6,8 @@ export type CurrencyCode = 'USD' | 'KES' | 'CNY';
 export interface SalesOrder {
   id: string;
   order_number: string;
+  display_number?: string;
+  deal_id?: string | null;
   company_id: string;
   warehouse_id: string;
   order_date: string;
@@ -20,6 +22,10 @@ export interface SalesOrder {
   payment_method?: PaymentMethod | null;
   payment_status: PaymentStatus;
   payment_details?: any | null;
+  shipping_address?: string | null;
+  shipping_city?: string | null;
+  shipping_country?: string | null;
+  shipping_postal_code?: string | null;
   is_test: boolean;
   created_by?: string | null;
   created_at: string;
@@ -30,6 +36,7 @@ export interface SalesOrder {
 export interface SalesOrderLine {
   id: string;
   sales_order_id: string;
+  deal_line_id?: string | null;
   bale_id: string;
   sku_id: string;
   grade?: string | null;
@@ -51,12 +58,17 @@ export interface SalesOrderWithLines extends SalesOrder {
 }
 
 export interface CreateSalesOrderRequest {
+  deal_id?: string;
   company_id: string;
   warehouse_id: string;
   currency_code?: CurrencyCode;
   payment_method?: PaymentMethod;
   service_fee_amount?: number;
   vat_percent?: number;
+  shipping_address?: string;
+  shipping_city?: string;
+  shipping_country?: string;
+  shipping_postal_code?: string;
 }
 
 export interface AddBaleToOrderRequest {

@@ -55,6 +55,10 @@ const NewSalePage: React.FC = () => {
   const [paymentMethod, setPaymentMethod] = useState<string>('cash');
   const [serviceFee, setServiceFee] = useState<string>('0');
   const [vatPercent, setVatPercent] = useState<string>('0');
+  const [shippingAddress, setShippingAddress] = useState<string>('');
+  const [shippingCity, setShippingCity] = useState<string>('');
+  const [shippingCountry, setShippingCountry] = useState<string>('');
+  const [shippingPostalCode, setShippingPostalCode] = useState<string>('');
   const [lines, setLines] = useState<SalesOrderLine[]>([]);
   
   const [openCompanyDialog, setOpenCompanyDialog] = useState(false);
@@ -130,6 +134,10 @@ const NewSalePage: React.FC = () => {
         currency_code: 'KES',
         payment_method: paymentMethod,
         service_fee_amount: parseFloat(serviceFee) || 0,
+        shipping_address: shippingAddress || null,
+        shipping_city: shippingCity || null,
+        shipping_country: shippingCountry || null,
+        shipping_postal_code: shippingPostalCode || null,
       });
       setOrderId(response.data.data.id);
       toast.success('Order created');
@@ -327,6 +335,44 @@ const NewSalePage: React.FC = () => {
                   value={warehouseId}
                   onChange={(e) => setWarehouseId(e.target.value)}
                   required
+                />
+              </Grid>
+              <Grid item xs={12}>
+                <Divider sx={{ my: 2 }} />
+                <Typography variant="subtitle1" gutterBottom>
+                  Shipping Address (Optional)
+                </Typography>
+              </Grid>
+              <Grid item xs={12}>
+                <TextField
+                  fullWidth
+                  label="Shipping Address"
+                  value={shippingAddress}
+                  onChange={(e) => setShippingAddress(e.target.value)}
+                />
+              </Grid>
+              <Grid item xs={12} md={6}>
+                <TextField
+                  fullWidth
+                  label="City"
+                  value={shippingCity}
+                  onChange={(e) => setShippingCity(e.target.value)}
+                />
+              </Grid>
+              <Grid item xs={12} md={6}>
+                <TextField
+                  fullWidth
+                  label="Country"
+                  value={shippingCountry}
+                  onChange={(e) => setShippingCountry(e.target.value)}
+                />
+              </Grid>
+              <Grid item xs={12} md={6}>
+                <TextField
+                  fullWidth
+                  label="Postal Code"
+                  value={shippingPostalCode}
+                  onChange={(e) => setShippingPostalCode(e.target.value)}
                 />
               </Grid>
               <Grid item xs={12}>

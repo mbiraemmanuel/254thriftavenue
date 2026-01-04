@@ -193,6 +193,7 @@ router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager', '
 
     const {
       deal_id,
+      sales_order_id,
       company_id,
       warehouse_id,
       direction,
@@ -202,6 +203,20 @@ router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager', '
       arrival_date,
       reference_code,
       notes,
+      freight_cost_amount,
+      freight_cost_currency,
+      duty_cost_amount,
+      duty_cost_currency,
+      clearing_cost_amount,
+      clearing_cost_currency,
+      port_fees_amount,
+      port_fees_currency,
+      local_transport_cost_amount,
+      local_transport_cost_currency,
+      shipping_address,
+      shipping_city,
+      shipping_country,
+      shipping_postal_code,
     } = req.body;
 
     if (!company_id || !direction) {
@@ -214,11 +229,57 @@ router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager', '
     //Generate display number
     const displayNumber = await generateDisplayNumber(supabase, 'SHIP', userOrgId, isTest);
 
+    // Validate status based on direction
+    const validStatuses = direction === 'inbound'
+      ? ['planned', 'in_transit', 'receiving', 'received', 'closed', 'cancelled']
+      : ['planned', 'in_transit', 'delivered', 'cancelled'];
+    
+    if (status && !validStatuses.includes(status)) {
+      return res.status(400).json({
+        success: false,
+        error: `Invalid status '${status}' for ${direction} shipment. Valid statuses: ${validStatuses.join(', ')}`,
+      });
+    }
+
+    // Validate currency codes if provided
+    const validCurrencies = ['USD', 'KES', 'CNY'];
+    if (freight_cost_currency && !validCurrencies.includes(freight_cost_currency)) {
+      return res.status(400).json({
+        success: false,
+        error: `Invalid freight_cost_currency. Valid currencies: ${validCurrencies.join(', ')}`,
+      });
+    }
+    if (duty_cost_currency && !validCurrencies.includes(duty_cost_currency)) {
+      return res.status(400).json({
+        success: false,
+        error: `Invalid duty_cost_currency. Valid currencies: ${validCurrencies.join(', ')}`,
+      });
+    }
+    if (clearing_cost_currency && !validCurrencies.includes(clearing_cost_currency)) {
+      return res.status(400).json({
+        success: false,
+        error: `Invalid clearing_cost_currency. Valid currencies: ${validCurrencies.join(', ')}`,
+      });
+    }
+    if (port_fees_currency && !validCurrencies.includes(port_fees_currency)) {
+      return res.status(400).json({
+        success: false,
+        error: `Invalid port_fees_currency. Valid currencies: ${validCurrencies.join(', ')}`,
+      });
+    }
+    if (local_transport_cost_currency && !validCurrencies.includes(local_transport_cost_currency)) {
+      return res.status(400).json({
+        success: false,
+        error: `Invalid local_transport_cost_currency. Valid currencies: ${validCurrencies.join(', ')}`,
+      });
+    }
+
     const { data: shipment, error } = await supabase
       .from('shipments')
       .insert({
         display_number: displayNumber,
         deal_id,
+        sales_order_id,
         company_id,
         warehouse_id,
         direction,
@@ -228,6 +289,20 @@ router.post('/', authenticateUser, authorizeRoles(['Administrator', 'Manager', '
         arrival_date,
         reference_code,
         notes,
+        freight_cost_amount: freight_cost_amount ? Number(freight_cost_amount) : null,
+        freight_cost_currency: freight_cost_currency || null,
+        duty_cost_amount: duty_cost_amount ? Number(duty_cost_amount) : null,
+        duty_cost_currency: duty_cost_currency || null,
+        clearing_cost_amount: clearing_cost_amount ? Number(clearing_cost_amount) : null,
+        clearing_cost_currency: clearing_cost_currency || null,
+        port_fees_amount: port_fees_amount ? Number(port_fees_amount) : null,
+        port_fees_currency: port_fees_currency || null,
+        local_transport_cost_amount: local_transport_cost_amount ? Number(local_transport_cost_amount) : null,
+        local_transport_cost_currency: local_transport_cost_currency || null,
+        shipping_address: shipping_address || null,
+        shipping_city: shipping_city || null,
+        shipping_country: shipping_country || null,
+        shipping_postal_code: shipping_postal_code || null,
         organization_id: organizationId,
         is_test: isTest,
         created_by: userId,
@@ -278,6 +353,54 @@ router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager
       });
     }
 
+    // Validate status based on direction
+    if (req.body.status !== undefined) {
+      const direction = req.body.direction || existingShipment.direction;
+      const validStatuses = direction === 'inbound'
+        ? ['planned', 'in_transit', 'receiving', 'received', 'closed', 'cancelled']
+        : ['planned', 'in_transit', 'delivered', 'cancelled'];
+      
+      if (!validStatuses.includes(req.body.status)) {
+        return res.status(400).json({
+          success: false,
+          error: `Invalid status '${req.body.status}' for ${direction} shipment. Valid statuses: ${validStatuses.join(', ')}`,
+        });
+      }
+    }
+
+    // Validate currency codes if provided
+    const validCurrencies = ['USD', 'KES', 'CNY'];
+    if (req.body.freight_cost_currency && !validCurrencies.includes(req.body.freight_cost_currency)) {
+      return res.status(400).json({
+        success: false,
+        error: `Invalid freight_cost_currency. Valid currencies: ${validCurrencies.join(', ')}`,
+      });
+    }
+    if (req.body.duty_cost_currency && !validCurrencies.includes(req.body.duty_cost_currency)) {
+      return res.status(400).json({
+        success: false,
+        error: `Invalid duty_cost_currency. Valid currencies: ${validCurrencies.join(', ')}`,
+      });
+    }
+    if (req.body.clearing_cost_currency && !validCurrencies.includes(req.body.clearing_cost_currency)) {
+      return res.status(400).json({
+        success: false,
+        error: `Invalid clearing_cost_currency. Valid currencies: ${validCurrencies.join(', ')}`,
+      });
+    }
+    if (req.body.port_fees_currency && !validCurrencies.includes(req.body.port_fees_currency)) {
+      return res.status(400).json({
+        success: false,
+        error: `Invalid port_fees_currency. Valid currencies: ${validCurrencies.join(', ')}`,
+      });
+    }
+    if (req.body.local_transport_cost_currency && !validCurrencies.includes(req.body.local_transport_cost_currency)) {
+      return res.status(400).json({
+        success: false,
+        error: `Invalid local_transport_cost_currency. Valid currencies: ${validCurrencies.join(', ')}`,
+      });
+    }
+
     const updateData: any = {
       updated_by: userId,
       updated_at: new Date().toISOString(),
@@ -285,6 +408,7 @@ router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager
 
     //Only update provided fields
     if (req.body.deal_id !== undefined) updateData.deal_id = req.body.deal_id;
+    if (req.body.sales_order_id !== undefined) updateData.sales_order_id = req.body.sales_order_id;
     if (req.body.company_id !== undefined) updateData.company_id = req.body.company_id;
     if (req.body.warehouse_id !== undefined) updateData.warehouse_id = req.body.warehouse_id;
     if (req.body.status !== undefined) updateData.status = req.body.status;
@@ -293,9 +417,27 @@ router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager
     if (req.body.arrival_date !== undefined) updateData.arrival_date = req.body.arrival_date;
     if (req.body.reference_code !== undefined) updateData.reference_code = req.body.reference_code;
     if (req.body.notes !== undefined) updateData.notes = req.body.notes;
+    
+    // Cost fields
+    if (req.body.freight_cost_amount !== undefined) updateData.freight_cost_amount = req.body.freight_cost_amount ? Number(req.body.freight_cost_amount) : null;
+    if (req.body.freight_cost_currency !== undefined) updateData.freight_cost_currency = req.body.freight_cost_currency || null;
+    if (req.body.duty_cost_amount !== undefined) updateData.duty_cost_amount = req.body.duty_cost_amount ? Number(req.body.duty_cost_amount) : null;
+    if (req.body.duty_cost_currency !== undefined) updateData.duty_cost_currency = req.body.duty_cost_currency || null;
+    if (req.body.clearing_cost_amount !== undefined) updateData.clearing_cost_amount = req.body.clearing_cost_amount ? Number(req.body.clearing_cost_amount) : null;
+    if (req.body.clearing_cost_currency !== undefined) updateData.clearing_cost_currency = req.body.clearing_cost_currency || null;
+    if (req.body.port_fees_amount !== undefined) updateData.port_fees_amount = req.body.port_fees_amount ? Number(req.body.port_fees_amount) : null;
+    if (req.body.port_fees_currency !== undefined) updateData.port_fees_currency = req.body.port_fees_currency || null;
+    if (req.body.local_transport_cost_amount !== undefined) updateData.local_transport_cost_amount = req.body.local_transport_cost_amount ? Number(req.body.local_transport_cost_amount) : null;
+    if (req.body.local_transport_cost_currency !== undefined) updateData.local_transport_cost_currency = req.body.local_transport_cost_currency || null;
+    
+    // Shipping address fields
+    if (req.body.shipping_address !== undefined) updateData.shipping_address = req.body.shipping_address || null;
+    if (req.body.shipping_city !== undefined) updateData.shipping_city = req.body.shipping_city || null;
+    if (req.body.shipping_country !== undefined) updateData.shipping_country = req.body.shipping_country || null;
+    if (req.body.shipping_postal_code !== undefined) updateData.shipping_postal_code = req.body.shipping_postal_code || null;
 
-    //If status changed to 'delivered' and direction is 'inbound', create inventory movements
-    if (req.body.status === 'delivered' && existingShipment.status !== 'delivered' && existingShipment.direction === 'inbound') {
+    //If status changed to 'received' and direction is 'inbound', create inventory movements
+    if (req.body.status === 'received' && existingShipment.status !== 'received' && existingShipment.direction === 'inbound') {
       //Get shipment lines with bales
       const { data: shipmentLines } = await supabase
         .from('shipment_lines')
@@ -466,6 +608,8 @@ router.post('/:id/lines', authenticateUser, authorizeRoles(['Administrator', 'Ma
         sku_id,
         bale_id,
         quantity: Number(quantity),
+        planned_quantity: Number(quantity), // Default planned_quantity to quantity if not provided
+        received_count: 0, // Default received_count to 0
         organization_id: organizationId,
         is_test: isTest,
         created_by: userId,
@@ -526,6 +670,8 @@ router.patch('/:id/lines/:lineId', authenticateUser, authorizeRoles(['Administra
     if (req.body.sku_id !== undefined) updateData.sku_id = req.body.sku_id;
     if (req.body.bale_id !== undefined) updateData.bale_id = req.body.bale_id;
     if (req.body.quantity !== undefined) updateData.quantity = Number(req.body.quantity);
+    if (req.body.planned_quantity !== undefined) updateData.planned_quantity = Number(req.body.planned_quantity);
+    if (req.body.received_count !== undefined) updateData.received_count = Number(req.body.received_count);
 
     let updateQuery = supabase
       .from('shipment_lines')

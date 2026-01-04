@@ -37,7 +37,11 @@ interface ReportPermissionsData {
   matrix: ReportPermissionMatrix;
 }
 
-const ReportsAccessPage: React.FC = () => {
+interface ReportsAccessPageProps {
+  hideHeader?: boolean;
+}
+
+const ReportsAccessPage: React.FC<ReportsAccessPageProps> = ({ hideHeader = false }) => {
   const { profile } = useAuth();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -125,8 +129,8 @@ const ReportsAccessPage: React.FC = () => {
 
   return (
     <Box>
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
-        <Box>
+      {!hideHeader && (
+        <Box mb={3}>
           <Typography variant="h4" component="h1">
             Reports Access
           </Typography>
@@ -134,15 +138,7 @@ const ReportsAccessPage: React.FC = () => {
             Control which roles can access which reports. Super Administrators and Administrators always have access to all reports.
           </Typography>
         </Box>
-        <Button
-          variant="contained"
-          startIcon={<SaveIcon />}
-          onClick={handleSave}
-          disabled={saving}
-        >
-          {saving ? 'Saving...' : 'Save Permissions'}
-        </Button>
-      </Box>
+      )}
 
       <Paper>
         <TableContainer>
@@ -201,6 +197,17 @@ const ReportsAccessPage: React.FC = () => {
             </TableBody>
           </Table>
         </TableContainer>
+        <Box display="flex" justifyContent="flex-end" alignItems="center" sx={{ p: 3, borderTop: 1, borderColor: 'divider' }}>
+          <Button
+            variant="contained"
+            startIcon={<SaveIcon />}
+            onClick={handleSave}
+            disabled={saving}
+            size="large"
+          >
+            {saving ? 'Saving...' : 'Save Permissions'}
+          </Button>
+        </Box>
       </Paper>
     </Box>
   );

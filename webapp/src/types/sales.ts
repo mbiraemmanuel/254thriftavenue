@@ -8,6 +8,8 @@ export type PaymentStatus = 'unpaid' | 'partial' | 'paid';
 export interface SalesOrder {
   id: string;
   order_number: string;
+  display_number?: string;
+  deal_id?: string | null;
   company_id: string;
   warehouse_id: string;
   order_date: string;
@@ -22,6 +24,10 @@ export interface SalesOrder {
   payment_method?: PaymentMethod | null;
   payment_status: PaymentStatus;
   payment_details?: any | null;
+  shipping_address?: string | null;
+  shipping_city?: string | null;
+  shipping_country?: string | null;
+  shipping_postal_code?: string | null;
   is_test: boolean;
   created_by?: string | null;
   created_at: string;
@@ -32,6 +38,7 @@ export interface SalesOrder {
 export interface SalesOrderLine {
   id: string;
   sales_order_id: string;
+  deal_line_id?: string | null;
   bale_id: string;
   sku_id: string;
   grade?: string | null;

@@ -22,7 +22,11 @@ import { AppSettings, UpdateAppSettingsRequest } from '../../types/appSettings';
 import { useCurrencies } from '../../hooks/useCurrencies';
 import toast from 'react-hot-toast';
 
-const SystemSettingsPage: React.FC = () => {
+interface SystemSettingsPageProps {
+  hideHeader?: boolean;
+}
+
+const SystemSettingsPage: React.FC<SystemSettingsPageProps> = ({ hideHeader = false }) => {
   const { profile } = useAuth();
   const { reloadSettings, updateSettings } = useAppSettings();
   const { currencies, loading: currenciesLoading } = useCurrencies();
@@ -125,19 +129,13 @@ const SystemSettingsPage: React.FC = () => {
 
   return (
     <Box>
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
-        <Typography variant="h4" component="h1">
-          System Settings
-        </Typography>
-        <Button
-          variant="contained"
-          startIcon={<SaveIcon />}
-          onClick={handleSave}
-          disabled={saving}
-        >
-          {saving ? 'Saving...' : 'Save Settings'}
-        </Button>
-      </Box>
+      {!hideHeader && (
+        <Box mb={3}>
+          <Typography variant="h4" component="h1">
+            System Settings
+          </Typography>
+        </Box>
+      )}
 
       <Paper sx={{ p: 3 }}>
         <Grid container spacing={3}>
@@ -313,6 +311,17 @@ const SystemSettingsPage: React.FC = () => {
             />
           </Grid>
         </Grid>
+        <Box display="flex" justifyContent="flex-end" alignItems="center" sx={{ mt: 4, pt: 3, borderTop: 1, borderColor: 'divider' }}>
+          <Button
+            variant="contained"
+            startIcon={<SaveIcon />}
+            onClick={handleSave}
+            disabled={saving}
+            size="large"
+          >
+            {saving ? 'Saving...' : 'Save Settings'}
+          </Button>
+        </Box>
       </Paper>
     </Box>
   );

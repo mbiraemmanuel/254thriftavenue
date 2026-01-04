@@ -1,8 +1,7 @@
 import React from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useParams } from 'react-router-dom';
 import { useAuth } from './contexts/AuthContext';
 import ErrorBoundary from './components/ErrorBoundary';
-
 import Layout from './components/layout/Layout';
 import DashboardPage from './pages/dashboard/DashboardPage';
 import LoginPage from './pages/auth/LoginPage';
@@ -13,8 +12,6 @@ import InventoryPage from './pages/inventory/InventoryPage';
 import BillsPage from './pages/bills/BillsPage';
 import InvoicesPage from './pages/invoices/InvoicesPage';
 import SKUsPage from './pages/skus/SKUsPage';
-import ContainersPage from './pages/containers/ContainersPage';
-import ContainerDetailPage from './pages/containers/ContainerDetailPage';
 import ReceivingPage from './pages/receiving/ReceivingPage';
 import SalesOrdersPage from './pages/sales/SalesOrdersPage';
 import NewSalePage from './pages/sales/NewSalePage';
@@ -22,15 +19,16 @@ import InvoicePage from './pages/sales/InvoicePage';
 import ReportsPage from './pages/reports/ReportsPage';
 import StockReportPage from './pages/reports/StockReportPage';
 import SalesReportPage from './pages/reports/SalesReportPage';
-import ContainerProfitReportPage from './pages/reports/ContainerProfitReportPage';
-import UsersPage from './pages/settings/UsersPage';
-import GlobalSettingsPage from './pages/settings/GlobalSettingsPage';
+import ShipmentProfitReportPage from './pages/reports/ShipmentProfitReportPage';
+import SettingsPage from './pages/settings/SettingsPage';
 import FXRatesPage from './pages/settings/FXRatesPage';
-import SystemSettingsPage from './pages/settings/SystemSettingsPage';
-import ReportsAccessPage from './pages/settings/ReportsAccessPage';
-import AccountSettingsPage from './pages/settings/AccountSettingsPage';
-import BaleLabelsPage from './pages/bales/BaleLabelsPage';
 import WarehousesPage from './pages/warehouses/WarehousesPage';
+
+// Redirect component for container-profit to shipment-profit
+const ContainerProfitRedirect: React.FC = () => {
+  const { containerId } = useParams<{ containerId: string }>();
+  return <Navigate to={`/reports/shipment-profit/${containerId || ''}`} replace />;
+};
 
 const App: React.FC = () => {
   const { user, loading } = useAuth();
@@ -57,8 +55,9 @@ const App: React.FC = () => {
             <Route index element={<Navigate to="/dashboard" replace />} />
             <Route path="dashboard" element={<DashboardPage />} />
             <Route path="skus" element={<SKUsPage />} />
-            <Route path="containers" element={<ContainersPage />} />
-            <Route path="containers/:id" element={<ContainerDetailPage />} />
+            {/* Redirect old container routes to shipments for backward compatibility */}
+            <Route path="containers" element={<Navigate to="/shipments?direction=inbound" replace />} />
+            <Route path="containers/:id" element={<Navigate to="/shipments/:id" replace />} />
             <Route path="receiving" element={<ReceivingPage />} />
             <Route path="sales" element={<SalesOrdersPage />} />
             <Route path="sales/new" element={<NewSalePage />} />
@@ -66,14 +65,20 @@ const App: React.FC = () => {
             <Route path="reports" element={<ReportsPage />} />
             <Route path="reports/stock" element={<StockReportPage />} />
             <Route path="reports/sales" element={<SalesReportPage />} />
-            <Route path="reports/container-profit/:containerId?" element={<ContainerProfitReportPage />} />
-            <Route path="settings/users" element={<UsersPage />} />
-            <Route path="settings/global" element={<GlobalSettingsPage />} />
+            <Route path="reports/shipment-profit/:shipmentId?" element={<ShipmentProfitReportPage />} />
+            {/* Redirect old container-profit route to shipment-profit */}
+            <Route path="reports/container-profit" element={<Navigate to="/reports/shipment-profit" replace />} />
+            <Route path="reports/container-profit/:containerId" element={<ContainerProfitRedirect />} />
+            <Route path="settings" element={<SettingsPage />} />
+            {/* Redirect old settings routes to new Settings page with appropriate tabs */}
+            <Route path="settings/account" element={<Navigate to="/settings?tab=personal-settings" replace />} />
+            <Route path="settings/reports-access" element={<Navigate to="/settings?tab=reports-access" replace />} />
+            <Route path="settings/users" element={<Navigate to="/settings?tab=manage-users" replace />} />
+            <Route path="settings/system" element={<Navigate to="/settings?tab=system-settings" replace />} />
+            <Route path="settings/global" element={<Navigate to="/settings?tab=global-settings" replace />} />
             <Route path="settings/fx-rates" element={<FXRatesPage />} />
-            <Route path="settings/system" element={<SystemSettingsPage />} />
-            <Route path="settings/reports-access" element={<ReportsAccessPage />} />
-            <Route path="settings/account" element={<AccountSettingsPage />} />
-            <Route path="bales/labels" element={<BaleLabelsPage />} />
+            {/* Redirect old bales/labels route to receiving tab for backward compatibility */}
+            <Route path="bales/labels" element={<Navigate to="/receiving?tab=labels" replace />} />
             <Route path="warehouses" element={<WarehousesPage />} />
             <Route path="companies" element={<CompaniesPage />} />
             <Route path="deals" element={<DealsPage />} />

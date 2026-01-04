@@ -84,8 +84,10 @@ const SalesOrdersPage: React.FC = () => {
             <TableRow>
               <TableCell>Order Number</TableCell>
               <TableCell>Company</TableCell>
+              <TableCell>Deal</TableCell>
               <TableCell>Date</TableCell>
               <TableCell>Status</TableCell>
+              <TableCell>Shipping Address</TableCell>
               <TableCell>Total Amount</TableCell>
               <TableCell>Payment Status</TableCell>
               <TableCell>Actions</TableCell>
@@ -94,7 +96,7 @@ const SalesOrdersPage: React.FC = () => {
           <TableBody>
             {orders.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={7} align="center">
+                <TableCell colSpan={9} align="center">
                   <Typography variant="body2" color="text.secondary">
                     No sales orders yet. Create your first sale to get started.
                   </Typography>
@@ -105,11 +107,26 @@ const SalesOrdersPage: React.FC = () => {
                 <TableRow key={order.id}>
                   <TableCell>
                     <Typography variant="body2" fontWeight="bold">
-                      {order.order_number}
+                      {order.display_number || order.order_number}
                     </Typography>
                   </TableCell>
                   <TableCell>
                     {(order as any).companies?.name || 'Unknown Company'}
+                  </TableCell>
+                  <TableCell>
+                    {order.deal_id ? (
+                      <Button
+                        size="small"
+                        onClick={() => navigate(`/deals?type=sale&id=${order.deal_id}`)}
+                        sx={{ textTransform: 'none' }}
+                      >
+                        View Deal
+                      </Button>
+                    ) : (
+                      <Typography variant="body2" color="text.secondary">
+                        No Deal
+                      </Typography>
+                    )}
                   </TableCell>
                   <TableCell>
                     {new Date(order.order_date).toLocaleDateString()}
@@ -120,6 +137,18 @@ const SalesOrdersPage: React.FC = () => {
                       color={getStatusColor(order.status)}
                       size="small"
                     />
+                  </TableCell>
+                  <TableCell>
+                    {order.shipping_address ? (
+                      <Typography variant="body2" noWrap title={`${order.shipping_address}, ${order.shipping_city || ''}, ${order.shipping_country || ''}`}>
+                        {order.shipping_address}
+                        {order.shipping_city && `, ${order.shipping_city}`}
+                      </Typography>
+                    ) : (
+                      <Typography variant="body2" color="text.secondary">
+                        Not set
+                      </Typography>
+                    )}
                   </TableCell>
                   <TableCell>
                     {order.total_amount.toLocaleString()} {order.currency_code}

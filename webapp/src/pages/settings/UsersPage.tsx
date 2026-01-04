@@ -54,7 +54,11 @@ interface UserWithEmail extends User {
   email?: string | null;
 }
 
-const UsersPage: React.FC = () => {
+interface UsersPageProps {
+  hideHeader?: boolean;
+}
+
+const UsersPage: React.FC<UsersPageProps> = ({ hideHeader = false }) => {
   const { profile, updateProfile } = useAuth();
   const { currencies, loading: currenciesLoading } = useCurrencies();
   const [users, setUsers] = useState<UserWithEmail[]>([]);
@@ -397,11 +401,13 @@ const UsersPage: React.FC = () => {
 
   return (
     <Box>
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
-        <Typography variant="h4" component="h1">
-          User Management
-        </Typography>
-      </Box>
+      {!hideHeader && (
+        <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
+          <Typography variant="h4" component="h1">
+            User Management
+          </Typography>
+        </Box>
+      )}
 
       <Paper>
         <TableContainer>

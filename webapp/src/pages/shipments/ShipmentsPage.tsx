@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Box,
   Button,
@@ -51,6 +52,7 @@ import toast from 'react-hot-toast';
 
 const ShipmentsPage: React.FC = () => {
   const { profile } = useAuth();
+  const [searchParams] = useSearchParams();
   const [shipments, setShipments] = useState<Shipment[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [deals, setDeals] = useState<Deal[]>([]);
@@ -64,23 +66,40 @@ const ShipmentsPage: React.FC = () => {
   const [selectedShipment, setSelectedShipment] = useState<Shipment | null>(null);
   const [editingShipmentLine, setEditingShipmentLine] = useState<ShipmentLine | null>(null);
   const [tabValue, setTabValue] = useState(0);
+  
+  // Get direction from URL params, default to empty (show all)
+  const urlDirection = searchParams.get('direction') || '';
   const [filters, setFilters] = useState({
-    direction: '',
+    direction: urlDirection,
     status: '',
     company_id: '',
     warehouse_id: '',
   });
 
-  const [shipmentFormData, setShipmentFormData] = useState<CreateShipmentRequest>({
+  const [shipmentFormData, setShipmentFormData] = useState<any>({
     company_id: '',
     warehouse_id: '',
-    direction: 'inbound',
+    direction: urlDirection || 'inbound',
     status: 'planned',
     planned_ship_date: '',
     actual_ship_date: '',
     arrival_date: '',
     reference_code: '',
     notes: '',
+    freight_cost_amount: undefined,
+    freight_cost_currency: '',
+    duty_cost_amount: undefined,
+    duty_cost_currency: '',
+    clearing_cost_amount: undefined,
+    clearing_cost_currency: '',
+    port_fees_amount: undefined,
+    port_fees_currency: '',
+    local_transport_cost_amount: undefined,
+    local_transport_cost_currency: '',
+    shipping_address: '',
+    shipping_city: '',
+    shipping_country: '',
+    shipping_postal_code: '',
   });
 
   const [shipmentLineFormData, setShipmentLineFormData] = useState<CreateShipmentLineRequest>({
@@ -475,6 +494,13 @@ const ShipmentsPage: React.FC = () => {
                       <TableCell>SKU</TableCell>
                       <TableCell>Bale</TableCell>
                       <TableCell>Quantity</TableCell>
+                      {selectedShipment.direction === 'inbound' && (
+                        <>
+                          <TableCell>Planned Qty</TableCell>
+                          <TableCell>Received</TableCell>
+                          <TableCell>Progress</TableCell>
+                        </>
+                      )}
                       {canEdit && <TableCell>Actions</TableCell>}
                     </TableRow>
                   </TableHead>
@@ -491,6 +517,17 @@ const ShipmentsPage: React.FC = () => {
                         </TableCell>
                         <TableCell>{line.bales?.bale_code || 'N/A'}</TableCell>
                         <TableCell>{line.quantity}</TableCell>
+                        {selectedShipment.direction === 'inbound' && (
+                          <>
+                            <TableCell>{line.planned_quantity || line.quantity}</TableCell>
+                            <TableCell>{line.received_count || 0}</TableCell>
+                            <TableCell>
+                              {line.planned_quantity > 0 
+                                ? `${Math.round((line.received_count / line.planned_quantity) * 100)}%`
+                                : '0%'}
+                            </TableCell>
+                          </>
+                        )}
                         {canEdit && (
                           <TableCell>
                             <IconButton
@@ -877,6 +914,77 @@ const ShipmentsPage: React.FC = () => {
                 rows={3}
               />
             </Grid>
+            
+            {/* Cost Fields Section */}
+            <Grid item xs={12}>
+              <Typography variant="h6" sx={{ mt: 2, mb: 1 }}>Cost Information</Typography>
+            </Grid>
+            <Grid item xs={12} sm={6}>
+              <TextField
+                fullWidth
+                label="Freight Cost Amount"
+                type="number"
+                value={shipmentFormData.freight_cost_amount || ''}
+                onChange={(e) => setShipmentFormData({ ...shipmentFormData, freight_cost_amount: e.target.value ? parseFloat(e.target.value) : undefined })}
+                inputProps={{ step: 0.01, min: 0 }}
+              />
+            </Grid>
+            <Grid item xs={12} sm={6}>
+              <FormControl fullWidth>
+                <InputLabel>Freight Currency</InputLabel>
+                <Select
+                  value={shipmentFormData.freight_cost_currency}
+                  label="Freight Currency"
+                  onChange={(e) => setShipmentFormData({ ...shipmentFormData, freight_cost_currency: e.target.value })}
+                >
+                  <MenuItem value="">None</MenuItem>
+                  <MenuItem value="USD">USD</MenuItem>
+                  <MenuItem value="KES">KES</MenuItem>
+                  <MenuItem value="CNY">CNY</MenuItem>
+                </Select>
+              </FormControl>
+            </Grid>
+            
+            {/* Shipping Address Section (for outbound shipments) */}
+            {shipmentFormData.direction === 'outbound' && (
+              <>
+                <Grid item xs={12}>
+                  <Typography variant="h6" sx={{ mt: 2, mb: 1 }}>Shipping Address</Typography>
+                </Grid>
+                <Grid item xs={12}>
+                  <TextField
+                    fullWidth
+                    label="Shipping Address"
+                    value={shipmentFormData.shipping_address}
+                    onChange={(e) => setShipmentFormData({ ...shipmentFormData, shipping_address: e.target.value })}
+                  />
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    fullWidth
+                    label="City"
+                    value={shipmentFormData.shipping_city}
+                    onChange={(e) => setShipmentFormData({ ...shipmentFormData, shipping_city: e.target.value })}
+                  />
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    fullWidth
+                    label="Country"
+                    value={shipmentFormData.shipping_country}
+                    onChange={(e) => setShipmentFormData({ ...shipmentFormData, shipping_country: e.target.value })}
+                  />
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    fullWidth
+                    label="Postal Code"
+                    value={shipmentFormData.shipping_postal_code}
+                    onChange={(e) => setShipmentFormData({ ...shipmentFormData, shipping_postal_code: e.target.value })}
+                  />
+                </Grid>
+              </>
+            )}
           </Grid>
         </DialogContent>
         <DialogActions>

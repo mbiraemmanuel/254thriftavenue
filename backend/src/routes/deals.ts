@@ -278,7 +278,7 @@ router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager
     //Check if deal exists and belongs to user's organization
     let dealCheckQuery = supabase
       .from('deals')
-      .select('id, close_date, currency_code, amount')
+      .select('id, close_date, currency_code, amount, deal_type, stage')
       .eq('id', id)
       .eq('is_test', isTest);
     
@@ -290,6 +290,37 @@ router.patch('/:id', authenticateUser, authorizeRoles(['Administrator', 'Manager
         success: false,
         error: 'Deal not found',
       });
+    }
+
+    // Check editability using database function
+    const { data: canEdit, error: editabilityError } = await supabase.rpc('can_edit_deal', {
+      deal_id_param: id
+    });
+
+    if (editabilityError) {
+      console.error('Error checking deal editability:', editabilityError);
+    } else if (canEdit === false) {
+      return res.status(400).json({
+        success: false,
+        error: 'Deal cannot be edited. Related shipments are in transit or later stages, or sales order is finalized.',
+      });
+    }
+
+    // Validate stage based on deal_type
+    if (req.body.stage !== undefined) {
+      const dealType = req.body.deal_type || existingDeal.deal_type;
+      const newStage = req.body.stage;
+      
+      const validStages = dealType === 'purchase' 
+        ? ['planned', 'negotiation', 'won', 'lost']
+        : ['planned', 'proposal', 'negotiation', 'won', 'lost'];
+      
+      if (!validStages.includes(newStage)) {
+        return res.status(400).json({
+          success: false,
+          error: `Invalid stage '${newStage}' for ${dealType} deal. Valid stages: ${validStages.join(', ')}`,
+        });
+      }
     }
 
     const updateData: any = {
@@ -433,6 +464,7 @@ router.post('/:id/lines', authenticateUser, authorizeRoles(['Administrator', 'Ma
       unit_price_amount,
       unit_price_currency,
       status = 'open',
+      planned_bale_weight_kg,
     } = req.body;
 
     if (!sku_id || !quantity) {
@@ -495,6 +527,7 @@ router.post('/:id/lines', authenticateUser, authorizeRoles(['Administrator', 'Ma
         fx_rate_id: deal.fx_rate_id || null,
         line_total_reporting_currency: lineTotalReportingCurrency,
         status,
+        planned_bale_weight_kg: planned_bale_weight_kg ? Number(planned_bale_weight_kg) : null,
         organization_id: organizationId,
         is_test: isTest,
         created_by: userId,
@@ -566,6 +599,7 @@ router.patch('/:id/lines/:lineId', authenticateUser, authorizeRoles(['Administra
     if (req.body.unit_price_amount !== undefined) updateData.unit_price_amount = req.body.unit_price_amount ? Number(req.body.unit_price_amount) : null;
     if (req.body.unit_price_currency !== undefined) updateData.unit_price_currency = req.body.unit_price_currency;
     if (req.body.status !== undefined) updateData.status = req.body.status;
+    if (req.body.planned_bale_weight_kg !== undefined) updateData.planned_bale_weight_kg = req.body.planned_bale_weight_kg ? Number(req.body.planned_bale_weight_kg) : null;
 
     //Recalculate line total if price or quantity changed
     if (req.body.unit_price_amount !== undefined || req.body.quantity !== undefined || req.body.unit_price_currency !== undefined) {
@@ -643,6 +677,22 @@ router.delete('/:id/lines/:lineId', authenticateUser, authorizeRoles(['Administr
       return res.status(404).json({
         success: false,
         error: 'Deal line not found',
+      });
+    }
+
+    // Check if any bales have been received for this deal line
+    const { data: bales, error: balesError } = await supabase
+      .from('bales')
+      .select('id')
+      .eq('deal_line_id', lineId)
+      .limit(1);
+
+    if (balesError) {
+      console.error('Error checking bales:', balesError);
+    } else if (bales && bales.length > 0) {
+      return res.status(400).json({
+        success: false,
+        error: 'Cannot delete deal line. Bales have already been received for this line.',
       });
     }
 

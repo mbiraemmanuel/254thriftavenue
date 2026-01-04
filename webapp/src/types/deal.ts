@@ -2,7 +2,7 @@ import { CurrencyCode } from './fx';
 import { SKU } from './sku';
 
 export type DealType = 'purchase' | 'sale';
-export type DealStage = 'lead' | 'qualified' | 'proposal' | 'negotiation' | 'won' | 'lost';
+export type DealStage = 'planned' | 'proposal' | 'negotiation' | 'won' | 'lost';
 export type DealLineStatus = 'open' | 'partial' | 'fulfilled' | 'cancelled';
 
 export interface Deal {
@@ -49,6 +49,7 @@ export interface DealLine {
   fx_rate_id?: string | null;
   line_total_reporting_currency?: number | null;
   status: DealLineStatus;
+  planned_bale_weight_kg?: number | null;
   is_test: boolean;
   created_by?: string | null;
   created_at: string;
@@ -85,6 +86,7 @@ export interface CreateDealLineRequest {
   unit_price_amount?: number;
   unit_price_currency?: CurrencyCode;
   status?: DealLineStatus;
+  planned_bale_weight_kg?: number;
 }
 
 export interface UpdateDealLineRequest extends Partial<CreateDealLineRequest> {}
@@ -95,8 +97,7 @@ export const DEAL_TYPES: { value: DealType; label: string }[] = [
 ];
 
 export const DEAL_STAGES: { value: DealStage; label: string }[] = [
-  { value: 'lead', label: 'Lead' },
-  { value: 'qualified', label: 'Qualified' },
+  { value: 'planned', label: 'Planned' },
   { value: 'proposal', label: 'Proposal' },
   { value: 'negotiation', label: 'Negotiation' },
   { value: 'won', label: 'Won' },

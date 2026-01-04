@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Box,
   Button,
@@ -54,6 +55,7 @@ import toast from 'react-hot-toast';
 
 const DealsPage: React.FC = () => {
   const { profile } = useAuth();
+  const [searchParams] = useSearchParams();
   const [deals, setDeals] = useState<Deal[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [skus, setSkus] = useState<SKU[]>([]);
@@ -65,8 +67,11 @@ const DealsPage: React.FC = () => {
   const [selectedDeal, setSelectedDeal] = useState<Deal | null>(null);
   const [editingDealLine, setEditingDealLine] = useState<DealLine | null>(null);
   const [tabValue, setTabValue] = useState(0);
+  
+  // Get deal_type from URL params, default to empty (show all)
+  const urlDealType = searchParams.get('type') || '';
   const [filters, setFilters] = useState({
-    deal_type: '',
+    deal_type: urlDealType,
     stage: '',
     company_id: '',
   });
@@ -74,8 +79,8 @@ const DealsPage: React.FC = () => {
   const [dealFormData, setDealFormData] = useState<CreateDealRequest>({
     title: '',
     company_id: '',
-    deal_type: 'purchase',
-    stage: 'lead',
+    deal_type: (urlDealType as 'purchase' | 'sale') || 'purchase',
+    stage: 'planned',
     expected_close_date: '',
     close_date: '',
     currency_code: 'USD',
@@ -91,6 +96,7 @@ const DealsPage: React.FC = () => {
     unit_price_amount: undefined,
     unit_price_currency: 'USD',
     status: 'open',
+    planned_bale_weight_kg: undefined,
   });
 
   const canEdit = profile?.role === 'Administrator' || profile?.role === 'Manager';
@@ -183,7 +189,7 @@ const DealsPage: React.FC = () => {
         title: '',
         company_id: '',
         deal_type: 'purchase',
-        stage: 'lead',
+        stage: 'planned',
         expected_close_date: '',
         close_date: '',
         currency_code: 'USD',
@@ -250,6 +256,7 @@ const DealsPage: React.FC = () => {
         unit_price_amount: dealLine.unit_price_amount || undefined,
         unit_price_currency: dealLine.unit_price_currency || 'USD',
         status: dealLine.status,
+        planned_bale_weight_kg: dealLine.planned_bale_weight_kg || undefined,
       });
     } else {
       setEditingDealLine(null);
@@ -260,6 +267,7 @@ const DealsPage: React.FC = () => {
         unit_price_amount: undefined,
         unit_price_currency: 'USD',
         status: 'open',
+        planned_bale_weight_kg: undefined,
       });
     }
     setOpenDealLineDialog(true);
@@ -482,6 +490,7 @@ const DealsPage: React.FC = () => {
                       <TableCell>SKU</TableCell>
                       <TableCell>Warehouse</TableCell>
                       <TableCell>Quantity</TableCell>
+                      <TableCell>Planned Weight (kg)</TableCell>
                       <TableCell>Unit Price</TableCell>
                       <TableCell>Line Total</TableCell>
                       <TableCell>Status</TableCell>
@@ -501,6 +510,9 @@ const DealsPage: React.FC = () => {
                         </TableCell>
                         <TableCell>{line.warehouses?.name || 'N/A'}</TableCell>
                         <TableCell>{line.quantity}</TableCell>
+                        <TableCell>
+                          {line.planned_bale_weight_kg ? `${line.planned_bale_weight_kg} kg` : 'N/A'}
+                        </TableCell>
                         <TableCell>
                           {formatCurrency(line.unit_price_amount, line.unit_price_currency || 'USD')}
                         </TableCell>
@@ -616,6 +628,17 @@ const DealsPage: React.FC = () => {
                     ))}
                   </Select>
                 </FormControl>
+              </Grid>
+              <Grid item xs={12} sm={6}>
+                <TextField
+                  fullWidth
+                  label="Planned Bale Weight (kg)"
+                  type="number"
+                  value={dealLineFormData.planned_bale_weight_kg || ''}
+                  onChange={(e) => setDealLineFormData({ ...dealLineFormData, planned_bale_weight_kg: e.target.value ? parseFloat(e.target.value) : undefined })}
+                  inputProps={{ step: 0.01, min: 0 }}
+                  helperText="Expected weight per bale"
+                />
               </Grid>
               <Grid item xs={12}>
                 <FormControl fullWidth>

@@ -33,7 +33,11 @@ function TabPanel(props: TabPanelProps) {
   );
 }
 
-const GlobalSettingsPage: React.FC = () => {
+interface GlobalSettingsPageProps {
+  hideHeader?: boolean;
+}
+
+const GlobalSettingsPage: React.FC<GlobalSettingsPageProps> = ({ hideHeader = false }) => {
   const { profile } = useAuth();
   const [currentTab, setCurrentTab] = useState(0);
 
@@ -53,12 +57,16 @@ const GlobalSettingsPage: React.FC = () => {
 
   return (
     <Box>
-      <Typography variant="h4" component="h1" gutterBottom>
-        Global Settings
-      </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-        Manage global settings that apply across all organizations.
-      </Typography>
+      {!hideHeader && (
+        <>
+          <Typography variant="h4" component="h1" gutterBottom>
+            Global Settings
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
+            Manage global settings that apply across all organizations.
+          </Typography>
+        </>
+      )}
 
       <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 3 }}>
         <Tabs value={currentTab} onChange={handleTabChange} aria-label="global settings tabs">
