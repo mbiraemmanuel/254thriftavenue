@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "name": "balestream",
+  "buildCommand": "cd webapp && npm install && npm run build",
+  "outputDirectory": "webapp/build",
+  "framework": null,
+  "installCommand": "npm install --prefix webapp",
+  "build": {
+    "env": {
+      "CI": "false"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}

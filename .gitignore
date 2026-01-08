@@ -9,6 +9,14 @@ node_modules/
 # Production
 /build
 /dist
+webapp/build/
+backend/dist/
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+webapp/.env.local
 
 # Misc
 .DS_Store
@@ -33,3 +41,5 @@ Thumbs.db
 # Archive (keep this in git but ignore node_modules inside)
 archive/node_modules/
 
+# Vercel
+.vercel
